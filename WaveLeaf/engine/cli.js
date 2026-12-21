@@ -6,12 +6,7 @@
 //                                [--from <time>] [--to <time>]   times: 47, 1:02.5 or 1:02:18
 const { inspect } = require('./wav');
 const { extract } = require('./extract');
-
-// Seconds from "47", "1:02.5" or "1:02:18", or null.
-function parseTime(text) {
-  if (!/^(\d+:){0,2}\d+(\.\d{1,3})?$/.test(String(text))) return null;
-  return String(text).split(':').reduce((total, part) => total * 60 + Number(part), 0);
-}
+const { parseTime } = require('../waveleaf.logic');
 
 function describe(info) {
   const f = info.format;
