@@ -2,6 +2,8 @@
 
 Import multichannel (poly) WAV files into Ableton Live as separate, aligned tracks. A Max for Live device and Live Extension for field-recorder files from Sound Devices MixPre, Zoom F-series and others.
 
+![The WaveLeaf device in Ableton Live, showing six channels with waveforms, peak levels and stereo buttons](assets/screenshots/device.jpg)
+
 ## Install
 
 Copy the whole `WaveLeaf` folder (not just the `.amxd`) somewhere permanent, for example `~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/WaveLeaf/`. The device needs the files beside it.
