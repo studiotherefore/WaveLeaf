@@ -5,6 +5,9 @@ const maxApi = require('max-api');
 const { inspect } = require('./engine/wav');
 const { extract, defaultOutputDir } = require('./engine/extract');
 const { overview } = require('./engine/overview');
+const { preview } = require('./engine/preview');
+const os = require('os');
+const path = require('path');
 
 let job = null;
 const WAVE_BINS = 96;
@@ -83,6 +86,29 @@ maxApi.addHandler('inspect', (...parts) => {
   lastFile = parts.join(' ');
   return doInspect(lastFile);
 });
+// Audition: write a short stereo file of one channel (or pair) starting at a point
+// in the recording, and hand its path to the device's file player.
+let previewFile = '';
+let previewCount = 0;
+maxApi.addHandler('preview', async (left, right, fraction, seconds) => {
+  if (!lastFile) return;
+  try {
+    const out = path.join(os.tmpdir(), 'waveleaf-preview', process.pid + '-' + ++previewCount + '.wav');
+    const r = preview(toPosix(lastFile), { left, right: right || undefined, startFraction: fraction, seconds: seconds || 30, outPath: out });
+    const old = previewFile;
+    previewFile = out;
+    await maxApi.outlet('wl_preview', left, r.startFraction, r.seconds, r.sampleRate, out);
+    if (old) setTimeout(() => fs.unlink(old, () => {}), 3000);
+  } catch (e) {
+    fail(e);
+  }
+});
+process.on('exit', () => {
+  try {
+    if (previewFile) fs.unlinkSync(previewFile);
+  } catch (_) {}
+});
+
 maxApi.addHandler('resend', () => {
   maxApi.outlet('wl_ready');
   if (lastFile) return doInspect(lastFile);

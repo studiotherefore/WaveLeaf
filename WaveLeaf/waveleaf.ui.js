@@ -1,9 +1,9 @@
 // WaveLeaf: device interface and Live integration (jsui, ES5).
 // Inlet: messages from node.script and from the name editor.
-// Outlet 0: to node.script. Outlet 1: bang opens the file dialog.
+// Outlet 0: to node.script. Outlet 1: bang opens the file dialog. Outlet 2: to the audition player.
 autowatch = 1;
 inlets = 1;
-outlets = 2;
+outlets = 3;
 
 mgraphics.init();
 mgraphics.relative_coords = 0;
@@ -51,13 +51,16 @@ var st = {
   progress: 0,
   status: 'Starting engine...',
   statusKind: 'dim',
-  hover: ''
+  hover: '',
+  hoverX: 0,
+  play: null      // { ch, startFraction, seconds, t0 } while a channel is being auditioned
 };
 var hits = [];
 var job = null;
 var stepTask = null;
 var pendingOutputs = [];
-var HINT = 'Click a name to rename. Click a ring to join two channels as stereo.';
+var HINT = 'Click a waveform to listen.';
+var playTask = null;
 
 // ---------- messages from node.script ----------
 
@@ -78,6 +81,7 @@ function wl_info(text) {
   st.waves = {};
   st.touched = false;
   endEdit();
+  stopPreview();
   var i;
   for (i = 0; i < info.channels.length; i++) st.sel.push(true);
   for (i = 0; i < info.pairs.length; i++) {
@@ -264,6 +268,72 @@ function text() {
   setStatus(HINT, 'dim');
 }
 
+// ---------- audition ----------
+
+function previewAt(ch, fraction, seconds) {
+  if (st.phase !== 'idle' || !st.info) return;
+  commitEdit();
+  if (st.play && st.play.ch === ch && !seconds) {
+    stopPreview();
+    return;
+  }
+  outlet(0, 'preview', ch, st.pairs[ch] || 0, Math.max(0, Math.min(0.999, fraction)), seconds || 0);
+}
+
+// wl_preview <channel> <startFraction> <seconds> <sampleRate> <path...>
+function wl_preview() {
+  var a = arrayfromargs(arguments);
+  var file = a.slice(4).join(' ');
+  outlet(2, 'open', file);
+  outlet(2, 1);
+  st.play = { ch: a[0], startFraction: a[1], seconds: a[2], t0: new Date().getTime(), measure: st.measureNext };
+  st.measureNext = false;
+  if (playTask) playTask.cancel();
+  playTask = new Task(playTick, this);
+  playTask.interval = 40;
+  playTask.repeat();
+  setStatus('Playing ' + displayName(a[0]) + '. Click it again to stop.', 'dim');
+}
+
+function playTick() {
+  if (!st.play) {
+    if (playTask) playTask.cancel();
+    return;
+  }
+  var elapsed = (new Date().getTime() - st.play.t0) / 1000;
+  if (!st.play.measure && elapsed >= st.play.seconds) stopPreview();
+  else mgraphics.redraw();
+}
+
+function stopPreview() {
+  if (playTask) {
+    playTask.cancel();
+    playTask = null;
+  }
+  if (!st.play) return;
+  st.play = null;
+  outlet(2, 0);
+  if (st.statusKind === 'dim') setStatus(HINT, 'dim');
+  else mgraphics.redraw();
+}
+
+// from the player: playback reached the end of the file, or was stopped
+function wl_playdone() {
+  if (!st.play) return;
+  var ms = new Date().getTime() - st.play.t0;
+  if (ms < 150) return; // the stop of a previous preview, not this one
+  var measured = st.play.measure;
+  var asked = st.play.seconds;
+  st.play = null;
+  if (playTask) {
+    playTask.cancel();
+    playTask = null;
+  }
+  if (measured) setStatus('Preview of ' + asked.toFixed(2) + ' s ended after ' + (ms / 1000).toFixed(2) + ' s', 'dim');
+  else if (st.statusKind === 'dim') setStatus(HINT, 'dim');
+  else mgraphics.redraw();
+}
+
 // ---------- actions ----------
 
 function browse() {
@@ -281,6 +351,7 @@ function toggleChannel(ch) {
 function togglePair(ch) {
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
+  stopPreview();
   st.touched = true;
   if (st.pairs[ch]) {
     delete st.pairs[ch];
@@ -314,6 +385,7 @@ function startExtract() {
   }
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
+  stopPreview();
   if (!selectedCount()) {
     setStatus('Tick at least one channel.', 'bad');
     return;
@@ -716,8 +788,25 @@ function drawRows(info, idle) {
         waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on);
       }
       if (c.dbW) labelRight(paired ? pairPeakText(chan) : peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
-      // the waveform also toggles the channel, like the tick box
-      if (idle) hit(id + 'wave', c.waveX, c.y, c.waveW + c.dbW + 6, ROW_H, function () { toggleChannel(chan); });
+      // click the waveform to listen from that point; click again to stop
+      var waveHot = idle && c.waveW >= 30 && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { previewAt(chan, (mx - c.waveX) / c.waveW); });
+      var playing = st.play && st.play.ch === chan;
+      if (playing) {
+        var total = info.duration;
+        var from = c.waveX + c.waveW * st.play.startFraction;
+        var span = Math.min(c.waveW * (st.play.seconds / total), c.waveX + c.waveW - from);
+        var elapsed = Math.min(st.play.seconds, (new Date().getTime() - st.play.t0) / 1000);
+        color(C.accentDim);
+        g.rectangle(from, c.y + ROW_H - 1.5, Math.max(2, span), 1.5);
+        g.fill();
+        color([1, 1, 1, 1]);
+        g.rectangle(Math.min(c.waveX + c.waveW - 1.5, from + c.waveW * (elapsed / total)), c.y, 1.5, ROW_H);
+        g.fill();
+      } else if (waveHot) {
+        color(C.text, 0.45);
+        g.rectangle(Math.max(c.waveX, Math.min(c.waveX + c.waveW - 1, st.hoverX)), c.y, 1, ROW_H);
+        g.fill();
+      }
     })(rows[i], cell(i));
   }
 }
@@ -820,14 +909,16 @@ function hitAt(x, y) {
 function onclick(x, y) {
   if (st.editing) commitEdit();
   var h = hitAt(x, y);
-  if (h) h.fn();
+  if (h) h.fn(x, y);
 }
 
 function onidle(x, y) {
   var h = hitAt(x, y);
   var id = h ? h.id : '';
-  if (id !== st.hover) {
+  var overWave = id.indexOf(':wave') > 0;
+  if (id !== st.hover || (overWave && x !== st.hoverX)) {
     st.hover = id;
+    st.hoverX = x;
     mgraphics.redraw();
   }
 }
@@ -852,6 +943,15 @@ function wl_autotest(mode) {
   if (mode === 'manual') return;
   if (mode === 'edit') {
     beginEdit(3);
+    return;
+  }
+  if (mode === 'preview') {
+    previewAt(3, 0.4, 8);
+    return;
+  }
+  if (mode === 'previewtime') {
+    st.measureNext = true;
+    previewAt(3, 0.4, 2);
     return;
   }
   if (mode === 'paired') {

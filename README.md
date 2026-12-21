@@ -16,9 +16,10 @@ Requires Live 12 Suite (or Standard with Max for Live). Built and tested on Live
 
 1. Drag `WaveLeaf.amxd` onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
-3. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
-4. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
-5. Choose **Start** or **Playhead** for where the clips go, then **Import**.
+3. Click a channel's waveform to hear it from that point through the track the device is on; click it again to stop. Previews run for up to 30 seconds, and a stereo pair plays in stereo.
+4. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
+5. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
+6. Choose **Start** or **Playhead** for where the clips go, then **Import**.
 
 WaveLeaf writes one WAV per track into a folder named `<recording> (WaveLeaf)` beside the source file, appends new audio tracks to the Set, places each clip, turns Warp off, and then checks every clip's start, length and Warp state. The status line reports the result. Use Live's *Collect All and Save* to pull the files into your project.
 
@@ -54,7 +55,7 @@ node WaveLeaf/engine/cli.js split recording.wav --pairs 1-2 --channels 1,2,5
 
 - `node --test test/engine.test.js test/extension.test.js` runs the tests (build the extension first).
 - `node tools/build-device.js` regenerates `WaveLeaf/WaveLeaf.amxd` from code.
-- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and optionally `stereo`, `renamed`, `edit` or `manual` on line 2, then load the device. It imports on load. Delete the file afterwards.
+- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and optionally `stereo`, `renamed`, `edit`, `paired`, `preview` or `manual` on line 2, then load the device. It imports on load. Delete the file afterwards.
 
 ## Icon
 

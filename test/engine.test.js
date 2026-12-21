@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const { inspect } = require('../WaveLeaf/engine/wav');
 const { extract } = require('../WaveLeaf/engine/extract');
 const { overview } = require('../WaveLeaf/engine/overview');
+const { preview } = require('../WaveLeaf/engine/preview');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -317,5 +318,36 @@ test('overview reports per-channel peaks and finds silent channels', () => {
     assert.ok(Math.abs(o.max[2] - 0.25) < 1e-4);
     assert.ok(o.peaks[0][9] > 0.49 && o.peaks[0][0] === 0);
     assert.ok(o.peaks[2].every((v) => Math.abs(v - 0.25) < 1e-4));
+  }
+});
+
+test('preview writes the requested slice as stereo, mono channels on both sides', () => {
+  for (const spec of [{ channels: 6, bits: 24, frames: 48000 }, { channels: 4, bits: 32, float: true, frames: 48000 }, { channels: 3, bits: 16, frames: 48000 }]) {
+    const { file, pcm } = writeWav(spec);
+    const before = sha(file);
+    const bps = spec.bits / 8;
+    const out = path.join(tmp, 'previews', 'p' + spec.bits + '.wav');
+
+    // a stereo pair from a quarter of the way in, a quarter of a second long
+    const a = preview(file, { left: 2, right: 3, startFraction: 0.25, seconds: 0.25, outPath: out });
+    assert.strictEqual(a.startFrame, 12000);
+    assert.strictEqual(a.frames, 12000);
+    let got = dataOf(out);
+    assert.strictEqual(got.info.format.channels, 2);
+    assert.strictEqual(got.info.format.bitsPerSample, spec.bits);
+    assert.strictEqual(got.info.format.isFloat, !!spec.float);
+    assert.strictEqual(got.info.frames, 12000);
+    const whole = channelBytes(pcm, spec, [2, 3]);
+    assert.ok(got.data.equals(whole.subarray(12000 * bps * 2, 24000 * bps * 2)));
+
+    // a mono channel is duplicated; a request past the end is cut short
+    const b = preview(file, { left: 1, startFraction: 0.99, seconds: 30, outPath: out });
+    assert.strictEqual(b.startFrame, 47520);
+    assert.strictEqual(b.frames, 480);
+    got = dataOf(out);
+    assert.ok(got.data.equals(channelBytes(pcm, spec, [1, 1]).subarray(47520 * bps * 2)));
+
+    assert.throws(() => preview(file, { left: spec.channels + 1, outPath: out }), /does not exist/);
+    assert.strictEqual(sha(file), before, 'source file was modified');
   }
 });

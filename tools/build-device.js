@@ -55,7 +55,7 @@ wire(dialog, 0, prepend, 0);
 wire(prepend, 0, node, 0);
 
 const ui = box({
-  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
+  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 3, outlettype: ['', '', ''],
   patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [0, 0, UI_W, H],
 });
 wire(node, 0, ui, 0);
@@ -75,6 +75,16 @@ const nameEdit = {
 boxes.unshift(dropBox);
 boxes.unshift(nameEdit);
 wire(nameEdit.box.id, 0, ui, 0);
+
+// Audition player: the jsui's third outlet drives it, it plays into the track,
+// and it reports back when playback ends.
+const player = obj('sfplay~ 2', 20, 400, 2, ['signal', 'signal', 'bang']);
+const playDone = obj('prepend wl_playdone', 20, 440, 1, ['']);
+wire(ui, 2, player, 0);
+wire(player, 0, pout, 0);
+wire(player, 1, pout, 1);
+wire(player, 2, playDone, 0);
+wire(playDone, 0, ui, 0);
 
 const patcher = {
   patcher: {
