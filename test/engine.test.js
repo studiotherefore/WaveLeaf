@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { inspect } = require('../WaveLeaf/engine/wav');
 const { execFileSync } = require('child_process');
 const { extract, rangeLabel } = require('../WaveLeaf/engine/extract');
-const { overview } = require('../WaveLeaf/engine/overview');
+const { overview, scanChannels, SILENT } = require('../WaveLeaf/engine/overview');
 const { preview } = require('../WaveLeaf/engine/preview');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-test-'));
@@ -441,4 +441,44 @@ test('command line split with --from and --to', () => {
   for (const p of paths) assert.strictEqual(inspect(p).frames, 29000);
   assert.throws(() => run('--from', '50', '--to', '47'), (e) => e.status === 1 && /range/i.test(e.stderr));
   assert.throws(() => run('--from', 'soon'), (e) => e.status === 2 && /time/i.test(e.stderr));
+});
+
+// ---------- silence ----------
+
+test('the full check finds a short sound that the sampled read misses', async () => {
+  const spec = { channels: 2, bits: 16, frames: 960000 };
+  const { file } = writeWav(spec, { name: 'quiet.wav' });
+  const info = inspect(file);
+  const pcm = Buffer.alloc(info.data.size);
+  pcm.writeInt16LE(16384, (9000 * 2 + 1) * 2); // channel 2, frame 9000, -6 dBFS
+  const fd = fs.openSync(file, 'r+');
+  fs.writeSync(fd, pcm, 0, pcm.length, info.data.offset);
+  fs.closeSync(fd);
+
+  assert.strictEqual(SILENT, 0.0001);
+  const sampled = overview(file, 96, { fullScanLimit: 1000 });
+  assert.strictEqual(sampled.approximate, true);
+  assert.strictEqual(sampled.max[1], 0);
+  const r = await scanChannels(info, [1, 2], { bins: 96 });
+  assert.strictEqual(r.max[1], 0);
+  assert.strictEqual(r.max[2], 0.5);
+  assert.strictEqual(r.peaks[2][0], 0.5);
+  assert.strictEqual(r.peaks[2][1], 0);
+});
+
+test('the full check agrees with overview on the channels it is given', async () => {
+  const { file } = writeWav({ channels: 5, bits: 24, frames: 50000 });
+  const whole = overview(file, 96);
+  const r = await scanChannels(inspect(file), [2, 5], { bins: 96 });
+  assert.deepStrictEqual(Object.keys(r.peaks), ['2', '5']);
+  assert.deepStrictEqual(r.peaks[2], whole.peaks[1]);
+  assert.deepStrictEqual(r.peaks[5], whole.peaks[4]);
+  assert.strictEqual(r.max[5], whole.max[4]);
+});
+
+test('the full check lets other work run and stops when cancelled', async () => {
+  const { file } = writeWav({ channels: 8, bits: 24, frames: 700000 }); // about four read blocks
+  const signal = { cancelled: false };
+  setImmediate(() => { signal.cancelled = true; });
+  assert.strictEqual(await scanChannels(inspect(file), [1], { signal }), null);
 });

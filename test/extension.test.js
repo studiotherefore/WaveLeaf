@@ -152,3 +152,16 @@ test('an unsupported file gets a clear message', async () => {
   assert.strictEqual(log.tracks.length, 0);
   assert.ok(log.dialogs[0].includes('Cannot import this file') && log.dialogs[0].includes('Not a WAV'));
 });
+
+test('channels are not called silent when the levels were only sampled', () => {
+  const { chooserHtml } = require('../extension/src/dialog');
+  const info = {
+    fileName: 'Take 7.wav', duration: 10, suggestedPairs: [], warnings: [],
+    format: { channels: 2, bitsPerSample: 24, sampleRate: 48000, isFloat: false },
+    channels: [{ index: 1, name: 'Boom' }, { index: 2, name: 'Lav' }],
+  };
+  const levels = { bins: 1, max: [0.5, 0], peaks: [new Float32Array([0.5]), new Float32Array([0])] };
+  const silentCount = (approximate) => (chooserHtml(info, { ...levels, approximate }).match(/"silent":true/g) || []).length;
+  assert.strictEqual(silentCount(false), 1);
+  assert.strictEqual(silentCount(true), 0);
+});

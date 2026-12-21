@@ -117,7 +117,7 @@ function chooserHtml(info, levels) {
       const out = { index: c.index, name: c.name };
       if (levels && levels.peaks[i]) {
         out.peak = levels.max[i];
-        out.silent = levels.max[i] < SILENT;
+        out.silent = !levels.approximate && levels.max[i] < SILENT;
         out.levels = Array.from(levels.peaks[i], (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + SCALE_DB) / SCALE_DB) * 255))) : 0));
       }
       return out;
