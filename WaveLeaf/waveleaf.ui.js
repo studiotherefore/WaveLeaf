@@ -10,6 +10,7 @@ mgraphics.relative_coords = 0;
 mgraphics.autofill = 0;
 
 var FONT = 'Ableton Sans Medium';
+var FONT_SIZE = 9.5;
 var LEFT = 104;      // width of the file column (drop zone and Browse)
 var PAD = 8;
 var ROWS = 8;
@@ -18,25 +19,58 @@ var GRID_Y = 31;
 var MAX_CH = 32;
 var SILENT = 0.0001; // -80 dBFS
 
+// Colours. Everything except the green used for audio is read from Live's theme each
+// time the device draws, so it follows the user's theme and future Live versions.
+// The values here are fallbacks (Live 12's default dark theme) for older Max versions.
 var C = {
-  bg: [0.13, 0.13, 0.13, 1],
-  panel: [0.175, 0.175, 0.175, 1],
-  rowHover: [0.22, 0.22, 0.22, 1],
-  line: [0.3, 0.3, 0.3, 1],
-  text: [0.86, 0.86, 0.86, 1],
-  dim: [0.52, 0.52, 0.52, 1],
-  faint: [0.36, 0.36, 0.36, 1],
-  accent: [1.0, 0.68, 0.2, 1],
-  accentDim: [0.62, 0.45, 0.2, 1],
-  wave: [0.56, 0.74, 0.6, 1],
-  played: [0.96, 0.98, 0.96, 1],
-  waveOff: [0.32, 0.34, 0.32, 1],
-  ok: [0.45, 0.8, 0.5, 1],
-  bad: [1.0, 0.45, 0.4, 1],
-  button: [0.26, 0.26, 0.26, 1],
-  buttonHover: [0.33, 0.33, 0.33, 1],
-  dark: [0.07, 0.07, 0.07, 1]
+  surface: [0.212, 0.212, 0.212, 1],   // device background
+  ctlBg: [0.118, 0.118, 0.118, 1],     // button face
+  ctlFg: [0.71, 0.71, 0.71, 1],        // button text, text on the surface
+  ctlFrame: [0.067, 0.067, 0.067, 1],  // button outline
+  ctlOn: [1.0, 0.678, 0.337, 1],       // switched-on button
+  ctlOnFg: [0.027, 0.027, 0.027, 1],   // text on a switched-on button
+  ctlOff: [0.459, 0.459, 0.459, 1],    // disabled text
+  panel: [0.094, 0.094, 0.094, 1],     // display panel
+  text: [0.71, 0.71, 0.71, 1],         // text on a display panel
+  dim: [0.525, 0.525, 0.525, 1],       // secondary text on a display panel
+  faint: [0.31, 0.31, 0.31, 1],        // disabled marks on a display panel
+  accent: [1.0, 0.678, 0.337, 1],      // lit marks on a display panel
+  bad: [0.906, 0.412, 0.259, 1],
+  wave: [0.56, 0.74, 0.6, 1],          // audio: WaveLeaf's own green, not themed
+  played: [0.96, 0.98, 0.96, 1]
 };
+C.waveOff = C.faint;
+
+function themeColor(id, fallback) {
+  try {
+    var c = max.getcolor(id);
+    if (c && c.length >= 3 && typeof c[0] === 'number') return [c[0], c[1], c[2], c.length > 3 ? c[3] : 1];
+  } catch (e) {}
+  return fallback;
+}
+
+function mix(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1];
+}
+
+function loadTheme() {
+  C.surface = themeColor('live_surface_bg', C.surface);
+  C.ctlBg = themeColor('live_control_bg', C.ctlBg);
+  C.ctlFg = themeColor('live_control_fg', C.ctlFg);
+  C.ctlFrame = themeColor('live_contrast_frame', C.ctlFrame);
+  C.ctlOn = themeColor('live_control_selection', C.ctlOn);
+  C.ctlOnFg = themeColor('live_control_fg_on', C.ctlOnFg);
+  C.ctlOff = themeColor('live_control_zombie', C.ctlOff);
+  C.panel = themeColor('live_lcd_bg', C.panel);
+  C.text = themeColor('live_lcd_title', C.text);
+  C.accent = themeColor('live_lcd_control_fg', C.accent);
+  C.bad = themeColor('live_alert', C.bad);
+  // secondary and disabled text are steps between the panel and its title colour, so the
+  // three levels stay distinct in every theme
+  C.dim = mix(C.panel, C.text, 0.6);
+  C.faint = mix(C.panel, C.text, 0.34);
+  C.waveOff = C.faint;
+}
 
 var st = {
   ready: false,
@@ -577,18 +611,20 @@ function hit(id, x, y, w, h, fn) {
   return st.hover === id;
 }
 
-// kind: 'plain' | 'primary' | 'on' (selected segment)
+// A Live-style text button: framed, lightly rounded, neutral unless switched on.
+// kind: 'plain' | 'on' (the selected one of a pair)
 function button(id, text, x, y, w, h, fn, kind, enabled) {
   var live = enabled !== false;
-  var hot = live && hit(id, x, y, w, h, fn);
-  if (kind === 'primary') color(live ? C.accent : C.button, live ? (hot ? 1 : 0.92) : 1);
-  else if (kind === 'on') color(C.accentDim);
-  else color(hot ? C.buttonHover : C.button);
-  mgraphics.rectangle_rounded(x, y, w, h, 5, 5);
-  mgraphics.fill();
-  var tw = mgraphics.text_measure(text)[0];
-  var tc = !live ? C.faint : (kind === 'primary' ? C.dark : (kind === 'on' ? [1, 0.93, 0.8, 1] : C.text));
-  label(text, x + (w - tw) / 2, y + h / 2 + 3.5, tc);
+  if (live) hit(id, x, y, w, h, fn);
+  var g = mgraphics;
+  color(kind === 'on' ? C.ctlOn : C.ctlBg);
+  g.rectangle_rounded(x + 0.5, y + 0.5, w - 1, h - 1, 2, 2);
+  g.fill_preserve();
+  color(C.ctlFrame);
+  g.set_line_width(1);
+  g.stroke();
+  var tw = g.text_measure(text)[0];
+  label(text, x + (w - tw) / 2, y + h / 2 + 3.5, !live ? C.ctlOff : (kind === 'on' ? C.ctlOnFg : C.ctlFg));
 }
 
 // The WaveLeaf mark, as in the app icon: waveform bars whose lengths trace a leaf,
@@ -630,22 +666,17 @@ function leafMark(cx, cy, size, c, bg, bars) {
   try { g.set_line_cap('butt'); } catch (e) {}
 }
 
-function checkbox(x, y, on, hot) {
+// A Live-style toggle: a small square, filled when on.
+function checkbox(x, y, on) {
   var g = mgraphics;
   if (on) {
     color(C.accent);
-    g.rectangle_rounded(x, y, 10, 10, 3, 3);
+    g.rectangle_rounded(x, y + 0.5, 9, 9, 1.5, 1.5);
     g.fill();
-    color(C.dark);
-    g.set_line_width(1.5);
-    g.move_to(x + 2.3, y + 5.2);
-    g.line_to(x + 4.3, y + 7.3);
-    g.line_to(x + 7.8, y + 2.8);
-    g.stroke();
   } else {
-    color(hot ? C.dim : C.faint);
+    color(C.dim);
     g.set_line_width(1);
-    g.rectangle_rounded(x + 0.5, y + 0.5, 9, 9, 3, 3);
+    g.rectangle_rounded(x + 0.5, y + 1, 8, 8, 1.5, 1.5);
     g.stroke();
   }
 }
@@ -701,38 +732,19 @@ function peakText(ch) {
   return (20 * Math.log(wv.peak) / Math.LN10).toFixed(1) + ' dB';
 }
 
-// Dashed outline made of short strokes (mgraphics' own dash setting cannot be switched off again).
-function dashedFrame(x, y, w, h) {
-  var g = mgraphics;
-  var step = 6, len = 3, i;
-  for (i = 4; i + len <= w - 4; i += step) {
-    g.move_to(x + i, y); g.line_to(x + i + len, y);
-    g.move_to(x + i, y + h); g.line_to(x + i + len, y + h);
-  }
-  for (i = 4; i + len <= h - 4; i += step) {
-    g.move_to(x, y + i); g.line_to(x, y + i + len);
-    g.move_to(x + w, y + i); g.line_to(x + w, y + i + len);
-  }
-  g.stroke();
-}
-
 function drawFileColumn(H, idle) {
   var g = mgraphics;
-  // drop target (the dropfile object sits invisibly on top of this area)
-  var x = PAD, y = PAD, w = LEFT - PAD * 2, h = H - PAD * 2 - 26;
+  // drop target: a display panel (the dropfile object sits invisibly on top of it)
+  var x = PAD - 2, y = PAD - 2, w = LEFT - PAD * 2 + 2, h = H - PAD * 2 - 18;
   color(C.panel);
-  g.rectangle_rounded(x, y, w, h, 8, 8);
+  g.rectangle_rounded(x, y, w, h, 3, 3);
   g.fill();
-  color(C.line);
-  g.set_line_width(1);
-  dashedFrame(x + 4.5, y + 4.5, w - 9, h - 9);
-  leafMark(x + w / 2, y + 36, 40, st.info ? C.wave : C.dim, C.panel, 7);
-  g.set_font_size(10);
+  leafMark(x + w / 2, y + 40, 40, st.info ? C.wave : C.dim, C.panel, 7);
   var a = st.info ? 'Drop another' : 'Drop a';
   var b = st.info ? 'WAV here' : 'multichannel WAV';
-  label(a, x + (w - g.text_measure(a)[0]) / 2, y + 68, C.dim);
-  label(b, x + (w - g.text_measure(b)[0]) / 2, y + 81, C.dim);
-  button('browse', 'Browse', x, H - PAD - 18, w, 18, browse, 'plain', idle);
+  label(a, x + (w - g.text_measure(a)[0]) / 2, y + 74, C.dim);
+  label(b, x + (w - g.text_measure(b)[0]) / 2, y + 86, C.dim);
+  button('browse', 'Browse', x, H - PAD - 14, w, 16, browse, 'plain', idle);
 }
 
 // Mono and stereo marks: one small ring, or two interlocking rings.
@@ -768,32 +780,20 @@ function drawRows(info, idle) {
       var paired = !!st.pairs[chan];
       var on = st.sel[chan - 1];
       var id = 'row' + chan + ':';
-      if (idle && st.hover.indexOf(id) === 0) {
-        color(C.rowHover);
-        g.rectangle_rounded(c.x + 2, c.y, c.w - 4, ROW_H, 3, 3);
-        g.fill();
-      }
       var base = c.y + 10;
 
       // mono / stereo toggle
       var next = chan + 1;
       var canPair = paired || (next <= info.channels.length && !st.pairs[next]);
-      var modeHot = idle && canPair && hit(id + 'mode', c.iconX - 2, c.y, 19, ROW_H, function () { togglePair(chan); });
-      modeIcon(c.iconX, c.y, paired, paired ? C.accent : (modeHot ? C.text : (canPair ? C.dim : C.faint)));
+      if (idle && canPair) hit(id + 'mode', c.iconX - 2, c.y, 19, ROW_H, function () { togglePair(chan); });
+      modeIcon(c.iconX, c.y, paired, paired ? C.accent : (canPair ? C.dim : C.faint));
 
-      var boxHot = idle && hit(id + 'box', c.boxX - 3, c.y, c.nameX - c.boxX - 2, ROW_H, function () { toggleChannel(chan); });
-      checkbox(c.boxX, c.y + 1.5, on, boxHot);
+      if (idle) hit(id + 'box', c.boxX - 3, c.y, c.nameX - c.boxX - 2, ROW_H, function () { toggleChannel(chan); });
+      checkbox(c.boxX, c.y + 1.5, on);
       labelRight(paired ? chan + '\u00b7' + st.pairs[chan] : String(chan), c.numRight, base, on ? C.dim : C.faint);
 
-      var nameHot = idle && hit(id + 'name', c.nameX - 4, c.y, c.nameW + 8, ROW_H, function () { beginEdit(chan); });
-      if (st.editing !== chan) {
-        label(displayName(chan), c.nameX, base, on ? C.text : C.dim, c.nameW);
-        if (nameHot) {
-          color(C.dim);
-          g.rectangle(c.nameX, c.y + ROW_H - 1.5, Math.min(c.nameW, g.text_measure(fit(displayName(chan), c.nameW))[0]), 1);
-          g.fill();
-        }
-      }
+      if (idle) hit(id + 'name', c.nameX - 4, c.y, c.nameW + 8, ROW_H, function () { beginEdit(chan); });
+      if (st.editing !== chan) label(displayName(chan), c.nameX, base, on ? C.text : C.dim, c.nameW);
 
       var playing = st.play && st.play.ch === chan;
       var hl = null;
@@ -829,86 +829,101 @@ function paint() {
   var H = size()[1];
   var g = mgraphics;
   hits = [];
-  color(C.bg);
+  loadTheme();
+  color(C.surface);
   g.rectangle(0, 0, W, H);
   g.fill();
   g.select_font_face(FONT);
-  g.set_font_size(10);
+  g.set_font_size(FONT_SIZE);
 
   var idle = st.phase === 'idle';
   var info = st.info;
   drawFileColumn(H, idle);
 
   var px = LEFT;
-  var pw = W - LEFT - PAD;
+  var pw = W - LEFT - PAD + 2;
+  var top = PAD - 2;
+  var by = H - PAD - 14;   // top of the button row
 
-  // header
+  // display panel: file details, then the channel list
+  color(C.panel);
+  g.rectangle_rounded(px, top, pw, by - 6 - top, 3, 3);
+  g.fill();
   if (info) {
     var parts = [info.channelCount + ' ch', info.bits + '-bit' + (info.isFloat ? ' float' : ''), (info.sampleRate / 1000) + ' kHz', formatDuration(info.duration)];
     if (info.recorder) parts.push(info.recorder);
     if (info.scene || info.take) parts.push('Sc ' + (info.scene || '-') + ' Tk ' + (info.take || '-'));
     var head = parts.join('   ');
     var hw = g.text_measure(head)[0];
-    g.set_font_size(11);
-    label(info.fileName, px + 2, 19, C.text, pw - hw - 20);
-    g.set_font_size(10);
-    labelRight(head, px + pw - 2, 19, C.dim);
-  } else {
-    g.set_font_size(11);
-    label('WaveLeaf', px + 2, 19, C.text);
-    var nw = g.text_measure('WaveLeaf')[0];
-    g.set_font_size(10);
-    label('Multichannel WAV importer', px + 10 + nw, 19, C.dim);
-  }
-
-  // channel panel
-  color(C.panel);
-  g.rectangle_rounded(px, GRID_Y - 4, pw, ROWS * ROW_H + 8, 6, 6);
-  g.fill();
-  if (info) {
+    label(info.fileName, px + 8, 19, C.text, pw - hw - 28);
+    labelRight(head, px + pw - 8, 19, C.dim);
     drawRows(info, idle);
   } else {
+    label('WaveLeaf', px + 8, 19, C.text);
+    label('Multichannel WAV importer', px + 16 + g.text_measure('WaveLeaf')[0], 19, C.dim);
     var msg = st.ready ? 'Drop a recording on the left, or click Browse.' : st.status;
     var sub = st.ready ? 'Each channel becomes its own track, aligned and unwarped.' : '';
     var my = GRID_Y + (ROWS * ROW_H) / 2;
     label(msg, px + (pw - g.text_measure(msg)[0]) / 2, my - 2, st.ready ? C.text : C.dim);
-    label(sub, px + (pw - g.text_measure(sub)[0]) / 2, my + 13, C.dim);
+    label(sub, px + (pw - g.text_measure(sub)[0]) / 2, my + 12, C.dim);
   }
 
-  // bottom bar
-  var by = H - PAD - 18;
+  // button row, on the device surface
   var x = px;
-  button('all', 'All', x, by, 30, 18, function () { selectAll(true); }, 'plain', idle && !!info);
-  x += 34;
-  button('none', 'None', x, by, 38, 18, function () { selectAll(false); }, 'plain', idle && !!info);
-  x += 50;
-  label('Place at', x, by + 12.5, C.dim);
+  button('all', 'All', x, by, 30, 16, function () { selectAll(true); }, 'plain', idle && !!info);
+  x += 32;
+  button('none', 'None', x, by, 38, 16, function () { selectAll(false); }, 'plain', idle && !!info);
+  x += 48;
+  label('Place at', x, by + 11.5, C.ctlFg);
   x += g.text_measure('Place at')[0] + 6;
-  button('posStart', 'Start', x, by, 40, 18, function () { setPosition(false); }, st.atCursor ? 'plain' : 'on', idle);
-  x += 42;
-  button('posCursor', 'Playhead', x, by, 58, 18, function () { setPosition(true); }, st.atCursor ? 'on' : 'plain', idle);
-  x += 58 + 12;
+  button('posStart', 'Start', x, by, 40, 16, function () { setPosition(false); }, st.atCursor ? 'plain' : 'on', idle);
+  x += 39;
+  button('posCursor', 'Playhead', x, by, 56, 16, function () { setPosition(true); }, st.atCursor ? 'on' : 'plain', idle);
+  x += 56 + 10;
 
   var count = selectedCount();
-  var importW = 104;
+  var importW = 100;
   var importText = st.phase === 'extracting' ? 'Cancel' : (st.phase === 'importing' ? 'Importing' : (count ? 'Import ' + count + (count === 1 ? ' track' : ' tracks') : 'Import'));
   var canImport = !!info && (st.phase === 'extracting' || (idle && count > 0));
-  button('import', importText, px + pw - importW, by, importW, 18, startExtract, st.phase === 'extracting' ? 'plain' : 'primary', canImport);
+  button('import', importText, px + pw - importW, by, importW, 16, startExtract, 'plain', canImport);
 
   var sw = px + pw - importW - 10 - x;
   if (st.phase !== 'idle') {
     var tw = Math.min(sw * 0.45, g.text_measure(st.status)[0] + 8);
-    label(st.status, x, by + 12.5, C.dim, tw);
+    label(st.status, x, by + 11.5, C.ctlFg, tw);
     var bx = x + tw + 4;
-    color(C.dark);
-    g.rectangle_rounded(bx, by + 7, sw - tw - 4, 4, 2, 2);
+    color(C.ctlBg);
+    g.rectangle_rounded(bx, by + 6, sw - tw - 4, 4, 2, 2);
     g.fill();
-    color(C.accent);
-    g.rectangle_rounded(bx, by + 7, Math.max(4, (sw - tw - 4) * Math.max(0, Math.min(1, st.progress))), 4, 2, 2);
+    color(C.ctlOn);
+    g.rectangle_rounded(bx, by + 6, Math.max(4, (sw - tw - 4) * Math.max(0, Math.min(1, st.progress))), 4, 2, 2);
     g.fill();
   } else if (info) {
-    label(st.status, x, by + 12.5, C[st.statusKind] || C.dim, sw);
+    label(st.status, x, by + 11.5, st.statusKind === 'bad' ? C.bad : C.ctlFg, sw);
   }
+}
+
+// Text for Live's Info View, shown while the mouse is over part of the device.
+function infoFor(id) {
+  if (!id) return 'Imports a multichannel WAV as separate, aligned tracks. Drop a file on the left to begin.';
+  if (id === 'browse') return 'Choose a multichannel WAV file to import.';
+  if (id === 'all') return 'Tick every channel.';
+  if (id === 'none') return 'Untick every channel.';
+  if (id === 'posStart') return 'Place the imported clips at the start of the Arrangement.';
+  if (id === 'posCursor') return 'Place the imported clips at the Arrangement playhead.';
+  if (id === 'import') return 'Split the ticked channels into audio files and add each as a new track, aligned, with Warp off.';
+  if (id.indexOf(':mode') > 0) return 'Join this channel with the next one as a single stereo track, or split a stereo pair back into two.';
+  if (id.indexOf(':box') > 0) return 'Tick to import this channel. Silent channels start unticked.';
+  if (id.indexOf(':name') > 0) return 'Click to rename. The name is used for the track and the audio file.';
+  if (id.indexOf(':wave') > 0) return 'Click to hear this channel from that point, for up to 30 seconds. Click again to stop.';
+  return '';
+}
+
+function showInfo(id) {
+  try {
+    box.setboxattr('annotation_name', 'WaveLeaf');
+    box.setboxattr('annotation', infoFor(id));
+  } catch (e) {}
 }
 
 function hitAt(x, y) {
@@ -929,16 +944,19 @@ function onidle(x, y) {
   var h = hitAt(x, y);
   var id = h ? h.id : '';
   var overWave = id.indexOf(':wave') > 0;
+  if (id !== st.hover) showInfo(id);
   if (id !== st.hover || (overWave && x !== st.hoverX)) {
     st.hover = id;
     st.hoverX = x;
-    mgraphics.redraw();
+    if (overWave || st.hoverWasWave) mgraphics.redraw();
+    st.hoverWasWave = overWave;
   }
 }
 
 function onidleout() {
   if (st.hover) {
     st.hover = '';
+    showInfo('');
     mgraphics.redraw();
   }
 }
