@@ -1,5 +1,6 @@
 *.wav
 *.part
-* (POLY)/
+* (WaveLeaf)/
 .DS_Store
-poly.autotest.txt
+waveleaf.autotest.txt
+extension/dist/

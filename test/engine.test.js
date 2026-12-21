@@ -1,15 +1,15 @@
 'use strict';
-// Run with: node --test POLY/test
+// Run with: node --test WaveLeaf/test
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { inspect } = require('../POLY/engine/wav');
-const { extract } = require('../POLY/engine/extract');
+const { inspect } = require('../WaveLeaf/engine/wav');
+const { extract } = require('../WaveLeaf/engine/extract');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'poly-test-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function chunk(id, body) {
@@ -196,7 +196,7 @@ test('cancellation removes temporary files', async () => {
   const { file } = writeWav({ channels: 2, bits: 16, frames: 20 }, { name: 'cancel.wav' });
   const signal = { cancelled: true };
   await assert.rejects(extract(file, { signal }), /Cancelled/);
-  assert.ok(!fs.existsSync(path.join(tmp, 'cancel (POLY)')));
+  assert.ok(!fs.existsSync(path.join(tmp, 'cancel (WaveLeaf)')));
 });
 
 test('truncated file is imported up to the last whole frame, with a warning', async () => {

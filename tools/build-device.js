@@ -1,5 +1,5 @@
 'use strict';
-// Generates POLY/POLY.amxd (unfrozen Max for Live audio effect) and POLY/POLY.maxpat.
+// Generates WaveLeaf/WaveLeaf.amxd (unfrozen Max for Live audio effect) and WaveLeaf/WaveLeaf.maxpat.
 // Run: node tools/build-device.js
 const fs = require('fs');
 const path = require('path');
@@ -31,9 +31,9 @@ wire(pin, 1, pout, 1);
 
 const thisdev = obj('live.thisdevice', 160, 20, 1, ['bang', 'int', 'int']);
 const start = box({ maxclass: 'message', text: 'script start', numinlets: 2, numoutlets: 1, outlettype: [''], patching_rect: [160, 60, 80, 22] });
-const node = obj('node.script poly.node.js', 160, 260, 1, ['', ''], {
+const node = obj('node.script waveleaf.node.js', 160, 260, 1, ['', ''], {
   saved_object_attributes: { autostart: 0, defer: 0, watch: 0 },
-  textfile: { filename: 'poly.node.js', flags: 0, embed: 0, autowatch: 1 },
+  textfile: { filename: 'waveleaf.node.js', flags: 0, embed: 0, autowatch: 1 },
 });
 wire(thisdev, 0, start, 0);
 wire(start, 0, node, 0);
@@ -53,7 +53,7 @@ wire(dialog, 0, prepend, 0);
 wire(prepend, 0, node, 0);
 
 const ui = box({
-  maxclass: 'jsui', filename: 'poly.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
+  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
   patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [DROP_W + 8, 0, UI_W, H],
 });
 wire(node, 0, ui, 0);
@@ -64,7 +64,7 @@ wire(ui, 1, dialog, 0);
 // moves it over the clicked row and hides it again afterwards.
 const nameEdit = {
   box: {
-    id: 'obj-' + ++n, maxclass: 'textedit', varname: 'polyname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
+    id: 'obj-' + ++n, maxclass: 'textedit', varname: 'wlname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
     keymode: 1, lines: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Arial', fontsize: 10.0,
     bgcolor: [0.05, 0.05, 0.05, 1.0], textcolor: [1.0, 0.82, 0.5, 1.0],
     patching_rect: [300, 520, 100, 18], presentation: 1, presentation_rect: [DROP_W + 46, 24, 76, 16], hidden: 1,
@@ -99,6 +99,6 @@ head.writeUInt32LE(0, 20);
 head.write('ptch', 24, 'latin1');
 head.writeUInt32LE(json.length, 28);
 
-const dir = path.join(__dirname, '..', 'POLY');
-fs.writeFileSync(path.join(dir, 'POLY.amxd'), Buffer.concat([head, json]));
-console.log('Wrote ' + path.join(dir, 'POLY.amxd') + ' (' + (json.length + 32) + ' bytes)');
+const dir = path.join(__dirname, '..', 'WaveLeaf');
+fs.writeFileSync(path.join(dir, 'WaveLeaf.amxd'), Buffer.concat([head, json]));
+console.log('Wrote ' + path.join(dir, 'WaveLeaf.amxd') + ' (' + (json.length + 32) + ' bytes)');

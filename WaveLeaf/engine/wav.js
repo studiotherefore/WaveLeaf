@@ -1,5 +1,5 @@
 'use strict';
-// POLY engine: WAV / Broadcast WAV / RF64 parser. Node built-ins only.
+// WaveLeaf engine: WAV / Broadcast WAV / RF64 parser. Node built-ins only.
 const fs = require('fs');
 const path = require('path');
 

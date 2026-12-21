@@ -1,4 +1,4 @@
-// POLY: device interface and Live integration (jsui, ES5).
+// WaveLeaf: device interface and Live integration (jsui, ES5).
 // Inlet: messages from node.script. Outlet 0: to node.script. Outlet 1: bang opens the file dialog.
 autowatch = 1;
 inlets = 1;
@@ -45,12 +45,12 @@ var stepTask = null;
 
 // ---------- messages from node.script ----------
 
-function poly_ready() {
+function wl_ready() {
   st.ready = true;
   if (!st.info) setStatus('Drop a multichannel WAV on the box at left, or click Browse.', 'dim');
 }
 
-function poly_info(text) {
+function wl_info(text) {
   var info = JSON.parse(decodeURIComponent(String(text)));
   info.channels = [].concat(info.channels || []);
   info.pairs = [].concat(info.pairs || []);
@@ -71,13 +71,13 @@ function poly_info(text) {
   else setStatus('Click a name to rename it, ST to join two channels as stereo.', 'dim');
 }
 
-function poly_error() {
+function wl_error() {
   cancelSteps();
   st.phase = 'idle';
   setStatus(arrayfromargs(arguments).join(' '), 'bad');
 }
 
-function poly_progress(p) {
+function wl_progress(p) {
   if (st.phase !== 'extracting') return;
   st.progress = p;
   mgraphics.redraw();
@@ -85,11 +85,11 @@ function poly_progress(p) {
 
 var pendingOutputs = [];
 
-function poly_output(text) {
+function wl_output(text) {
   pendingOutputs.push(JSON.parse(decodeURIComponent(String(text))));
 }
 
-function poly_done(text) {
+function wl_done(text) {
   var result = JSON.parse(decodeURIComponent(String(text)));
   result.outputs = pendingOutputs;
   pendingOutputs = [];
@@ -147,7 +147,7 @@ function displayName(ch) {
 // ---------- renaming (a textedit box moved over the clicked row) ----------
 
 function nameBox() {
-  return this.patcher.getnamed('polyname');
+  return this.patcher.getnamed('wlname');
 }
 
 function beginEdit(ch) {
@@ -383,7 +383,7 @@ function stepVerify() {
     else if (Math.abs((end - start) - expectedBeats) > 0.02) issue = 'length is ' + (end - start).toFixed(2) + ' beats, expected ' + expectedBeats.toFixed(2);
     if (issue) job.problems.push(e.out.name + ': ' + issue);
     else good++;
-    post('POLY: ' + e.out.name + ' warp=' + warped + ' start=' + start + ' end=' + end + ' expectedBeats=' + expectedBeats + '\n');
+    post('WaveLeaf: ' + e.out.name + ' warp=' + warped + ' start=' + start + ' end=' + end + ' expectedBeats=' + expectedBeats + '\n');
   }
   var problems = job.problems;
   var total = job.outputs.length;
@@ -428,6 +428,22 @@ function button(text, x, y, w, h, fn, lit, enabled) {
   if (enabled !== false) hits.push({ x: x, y: y, w: w, h: h, fn: fn });
 }
 
+// The WaveLeaf mark: a small leaf with a midrib, drawn in a 12 x 12 box.
+function leaf(x, y) {
+  var g = mgraphics;
+  color(C.ok);
+  g.move_to(x, y + 12);
+  g.curve_to(x, y + 4, x + 4, y, x + 12, y);
+  g.curve_to(x + 12, y + 8, x + 8, y + 12, x, y + 12);
+  g.close_path();
+  g.fill();
+  color(C.bg);
+  g.set_line_width(1);
+  g.move_to(x + 1, y + 11);
+  g.line_to(x + 8.5, y + 3.5);
+  g.stroke();
+}
+
 function paint() {
   var W = box.rect[2] - box.rect[0];
   var H = box.rect[3] - box.rect[1];
@@ -448,11 +464,13 @@ function paint() {
     if (info.recorder) head += '  ' + info.recorder;
     if (info.scene || info.take) head += '  Sc ' + (info.scene || '-') + ' Tk ' + (info.take || '-');
     var hw = g.text_measure(head)[0];
-    label(info.fileName, 8, 14, C.text, W - hw - 30);
+    leaf(8, 4);
+    label(info.fileName, 26, 14, C.text, W - hw - 48);
     label(head, W - hw - 8, 14, C.dim);
   } else {
-    label('POLY', 8, 14, C.accent);
-    label('Multichannel WAV importer', 40, 14, C.dim);
+    leaf(8, 4);
+    label('WaveLeaf', 26, 14, C.text);
+    label('Multichannel WAV importer', 34 + mgraphics.text_measure('WaveLeaf')[0], 14, C.dim);
   }
   color(C.panel);
   g.rectangle(4, GRID_Y - 4, W - 8, ROWS * ROW_H + 8);
@@ -536,8 +554,8 @@ function onresize() {
   mgraphics.redraw();
 }
 
-// DEV-AUTOTEST (see poly.node.js)
-function poly_autotest(mode) {
+// DEV-AUTOTEST (see waveleaf.node.js)
+function wl_autotest(mode) {
   if (mode === 'manual') return;
   if (mode === 'edit') {
     beginEdit(3);

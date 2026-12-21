@@ -1,5 +1,5 @@
 'use strict';
-// POLY engine: split an interleaved WAV into mono / stereo WAV files by
+// WaveLeaf engine: split an interleaved WAV into mono / stereo WAV files by
 // copying sample bytes. Nothing is decoded, scaled, dithered or resampled.
 const fs = require('fs');
 const path = require('path');
@@ -109,7 +109,7 @@ function buildHeader(info, channelCount, dataSize) {
 
 function defaultOutputDir(info) {
   const parsed = path.parse(info.path);
-  return path.join(parsed.dir, parsed.name + ' (POLY)');
+  return path.join(parsed.dir, parsed.name + ' (WaveLeaf)');
 }
 
 // options: { outputDir, channels, pairs, names, onProgress(fraction), signal: { cancelled } }
