@@ -505,21 +505,43 @@ function button(id, text, x, y, w, h, fn, kind, enabled) {
   label(text, x + (w - tw) / 2, y + h / 2 + 3.5, tc);
 }
 
-// The WaveLeaf mark: a leaf with a midrib, drawn in an s x s box.
-function leaf(x, y, s, c, ribColor) {
+// The WaveLeaf mark, as in the app icon: waveform bars whose lengths trace a leaf,
+// split by a midrib, with a short stem. Centred on (cx, cy) within a size x size box.
+function leafMark(cx, cy, size, c, bg, bars) {
   var g = mgraphics;
-  var k = s / 12;
+  var k = size / 640;
+  var axis = 540 * k;
+  var half = 196 * k;
+  var bw = Math.max(1.2, (axis / bars) * 0.62);
+  var d = 0.7071; // the leaf points up and to the right
+  cx += 14 * k * d;
+  cy -= 14 * k * d;
+  function at(along, across) {
+    return [cx + d * along + d * across, cy - d * along + d * across];
+  }
+  function seg(a, b) {
+    g.move_to(a[0], a[1]);
+    g.line_to(b[0], b[1]);
+  }
+  try { g.set_line_cap('round'); } catch (e) {}
   color(c);
-  g.move_to(x, y + 12 * k);
-  g.curve_to(x, y + 4 * k, x + 4 * k, y, x + 12 * k, y);
-  g.curve_to(x + 12 * k, y + 8 * k, x + 8 * k, y + 12 * k, x, y + 12 * k);
-  g.close_path();
-  g.fill();
-  color(ribColor);
-  g.set_line_width(Math.max(1, k));
-  g.move_to(x + 1 * k, y + 11 * k);
-  g.line_to(x + 8.5 * k, y + 3.5 * k);
+  g.set_line_width(bw);
+  for (var i = 0; i < bars; i++) {
+    var t = (i + 0.5) / bars;
+    var h = Math.max(0.01, half * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.9) - bw / 2);
+    var x = -axis / 2 + t * axis;
+    seg(at(x, -h), at(x, h));
+  }
   g.stroke();
+  color(bg);
+  g.set_line_width(Math.max(1, 15 * k));
+  seg(at(-axis / 2 - 4 * k, 0), at(axis / 2 - 110 * k, 0));
+  g.stroke();
+  color(c);
+  g.set_line_width(Math.max(1.2, 22 * k));
+  seg(at(-axis / 2 - 92 * k, 0), at(-axis / 2 - 40 * k, 0));
+  g.stroke();
+  try { g.set_line_cap('butt'); } catch (e) {}
 }
 
 function checkbox(x, y, on, hot) {
@@ -605,7 +627,7 @@ function drawFileColumn(H, idle) {
   color(C.line);
   g.set_line_width(1);
   dashedFrame(x + 4.5, y + 4.5, w - 9, h - 9);
-  leaf(x + w / 2 - 13, y + 22, 26, st.info ? C.wave : C.dim, C.panel);
+  leafMark(x + w / 2, y + 36, 40, st.info ? C.wave : C.dim, C.panel, 7);
   g.set_font_size(10);
   var a = st.info ? 'Drop another' : 'Drop a';
   var b = st.info ? 'WAV here' : 'multichannel WAV';

@@ -19,7 +19,7 @@ const STYLE = `
   }
   .head { display: flex; align-items: baseline; gap: 12px; }
   h1 { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  .leaf { vertical-align: -3px; margin-right: 7px; }
+  .leaf { vertical-align: -5px; margin-right: 6px; }
   .sub { color: var(--dim); white-space: pre; }
   .warn { color: var(--bad); }
   .list { flex: 1; overflow-y: auto; background: var(--panel); border-radius: 6px; padding: 5px 0; }
@@ -80,9 +80,24 @@ const BRIDGE = `
   }
 `;
 
-const LEAF = '<svg class="leaf" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' +
-  '<path d="M2 14C2 6 6 2 14 2c0 8-4 12-12 12z" fill="hsl(133, 26%, 62%)"/>' +
-  '<path d="M3 13l8-8" stroke="hsl(0, 0%, 21%)" stroke-width="1.2" fill="none"/></svg>';
+// The WaveLeaf mark, as in the app icon: waveform bars tracing a leaf, with a midrib and stem.
+function leafSvg(size, bars) {
+  const axis = 540;
+  const half = 196;
+  const bw = (axis / bars) * 0.62;
+  let rects = '';
+  for (let i = 0; i < bars; i++) {
+    const t = (i + 0.5) / bars;
+    const h = Math.max(bw / 2, half * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.9));
+    const x = -axis / 2 + t * axis;
+    rects += '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + (-h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (h * 2).toFixed(1) + '" rx="' + (bw / 2).toFixed(1) + '"/>';
+  }
+  return '<svg class="leaf" viewBox="0 0 640 640" width="' + size + '" height="' + size + '" aria-hidden="true">' +
+    '<g transform="translate(330 310) rotate(-45)"><g fill="hsl(133, 30%, 60%)">' + rects + '</g>' +
+    '<path d="M-274 0H160" stroke="hsl(0, 0%, 21%)" stroke-width="22" stroke-linecap="round"/>' +
+    '<path d="M-362 0H-310" stroke="hsl(133, 30%, 60%)" stroke-width="30" stroke-linecap="round"/></g></svg>';
+}
+const LEAF = leafSvg(20, 6);
 
 const SILENT = 0.0001; // -80 dBFS
 const SCALE_DB = 48;
