@@ -1,80 +1,64 @@
 'use strict';
 // HTML for the modal dialogs Live shows on behalf of the extension.
 
+// Colours are Live 12's default dark theme. The dialog runs in a web view that cannot
+// read Live's theme, so unlike the device it does not follow a custom theme.
 const STYLE = `
   *, *::before, *::after { box-sizing: border-box; }
   * { margin: 0; }
   :root {
-    --bg: hsl(0, 0%, 21%); --panel: hsl(0, 0%, 16%); --input: hsl(0, 0%, 11%); --hover: hsl(0, 0%, 19%);
-    --text: hsl(0, 0%, 84%); --dim: hsl(0, 0%, 54%); --faint: hsl(0, 0%, 38%); --border: hsl(0, 0%, 9%);
-    --accent: hsl(36, 100%, 60%); --accent-dim: hsl(34, 52%, 41%); --wave: hsl(133, 26%, 62%); --wave-off: hsl(120, 3%, 33%);
-    --bad: hsl(5, 100%, 70%);
+    --surface: #363636; --panel: #181818; --text: #b5b5b5; --dim: #7a7a7a; --faint: #4e4e4e;
+    --ctl-bg: #1e1e1e; --ctl-fg: #b5b5b5; --frame: #111111; --on: #ffad56; --on-fg: #070707; --ctl-off: #757575;
+    --wave: #8fbd99; --wave-off: #4e4e4e; --bad: #e76942;
   }
   html, body { height: 100%; }
   body {
-    background: var(--bg); color: var(--text);
-    font-family: "AbletonSansSmall", "Ableton Sans Medium", -apple-system, "Segoe UI", sans-serif; font-size: 12px;
+    background: var(--surface); color: var(--ctl-fg);
+    font-family: "AbletonSansSmall", "Ableton Sans Medium", -apple-system, "Segoe UI", sans-serif; font-size: 11.5px;
     -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; cursor: default;
-    display: flex; flex-direction: column; padding: 14px; gap: 10px;
+    display: flex; flex-direction: column; padding: 8px; gap: 8px;
   }
-  .head { display: flex; align-items: baseline; gap: 12px; }
-  h1 { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-radius: 3px; color: var(--text); }
+  .head { display: flex; align-items: baseline; gap: 12px; padding: 9px 12px 5px; }
+  h1 { font-size: inherit; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .leaf { vertical-align: -5px; margin-right: 6px; }
   .sub { color: var(--dim); white-space: pre; }
-  .warn { color: var(--bad); }
-  .list { flex: 1; overflow-y: auto; background: var(--panel); border-radius: 6px; padding: 5px 0; }
-  .row { display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; height: 28px; }
-  .row:hover { background: var(--hover); }
+  .warn { color: var(--bad); padding: 0 12px 4px; }
+  .list { flex: 1; overflow-y: auto; padding: 2px 0 6px; }
+  .row { display: flex; align-items: center; gap: 9px; padding: 0 12px 0 8px; height: 24px; }
   .row.off .num, .row.off .peak { color: var(--faint); }
   .row.off input[type=text] { color: var(--dim); }
-  .row.right { height: 24px; }
-  .row.right .label { color: var(--faint); width: 190px; flex: none; padding-left: 7px; }
-  .bracket { width: 14px; height: 24px; flex: none; position: relative; }
-  .bracket::after { content: ""; position: absolute; left: 6px; top: -4px; width: 7px; height: 16px;
-    border-left: 2px solid var(--accent-dim); border-bottom: 2px solid var(--accent-dim); }
-  .row.off .bracket::after { border-color: var(--faint); }
   .num { width: 30px; flex: none; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
   input[type=checkbox] {
-    appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none; cursor: pointer;
-    border: 1px solid var(--faint); border-radius: 4px; background: transparent; position: relative;
+    appearance: none; -webkit-appearance: none; width: 11px; height: 11px; margin: 0; flex: none;
+    border: 1px solid var(--dim); border-radius: 2px; background: transparent;
   }
-  input[type=checkbox]:hover { border-color: var(--dim); }
-  input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
-  input[type=checkbox]:checked::after {
-    content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
-    border: solid hsl(0, 0%, 7%); border-width: 0 2px 2px 0; transform: rotate(40deg);
-  }
+  input[type=checkbox]:checked { background: var(--on); border-color: var(--on); }
   input[type=text] {
     width: 190px; flex: none; font: inherit; color: var(--text); background: transparent;
-    border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; outline: none;
+    border: 1px solid transparent; border-radius: 2px; padding: 2px 5px; outline: none;
     user-select: text; -webkit-user-select: text; cursor: text;
   }
-  input[type=text]:hover { border-color: var(--faint); }
-  input[type=text]:focus { border-color: var(--accent); background: var(--input); }
-  canvas { flex: 1; min-width: 40px; height: 18px; cursor: pointer; }
-  .wv2 { flex: 1; min-width: 40px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
-  .wv2 canvas { flex: none; width: 100%; height: 8px; }
-  button.mode { width: 28px; height: 20px; flex: none; padding: 0; background: transparent; color: var(--dim);
-    display: flex; align-items: center; justify-content: center; }
-  button.mode:hover { background: hsl(0, 0%, 30%); color: var(--text); }
-  button.mode.on { color: var(--accent); }
-  button.mode.fixed { color: var(--faint); pointer-events: none; }
+  input[type=text]:focus { border-color: var(--on); background: #0d0d0d; color: #ffd9a8; }
+  canvas { flex: 1; min-width: 40px; height: 16px; }
+  .wv2 { flex: 1; min-width: 40px; display: flex; flex-direction: column; gap: 2px; }
+  .wv2 canvas { flex: none; width: 100%; height: 7px; }
   .peak { width: 58px; flex: none; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   button {
-    font: inherit; background: hsl(0, 0%, 27%); color: var(--text); border: 0;
-    height: 22px; padding: 0 12px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+    font: inherit; background: var(--ctl-bg); color: var(--ctl-fg); border: 1px solid var(--frame);
+    height: 20px; padding: 0 12px; border-radius: 2px; white-space: nowrap;
   }
-  button:hover { background: hsl(0, 0%, 33%); }
-  button.primary { background: var(--accent); color: hsl(0, 0%, 7%); font-weight: 600; min-width: 124px; }
-  button.primary:hover { background: var(--accent); filter: brightness(1.07); }
-  button.primary:disabled { background: hsl(0, 0%, 27%); color: var(--faint); cursor: default; filter: none; }
-  button.link { width: 58px; flex: none; padding: 0; height: 20px; background: transparent; color: var(--faint); }
-  .row:hover button.link { color: var(--dim); }
-  button.link:hover { background: hsl(0, 0%, 30%); color: var(--text) !important; }
-  button.link.on { color: hsl(38, 100%, 90%) !important; background: var(--accent-dim); }
-  button.link.none { visibility: hidden; }
-  .bar { display: flex; gap: 6px; align-items: center; }
-  .note { flex: 1; color: var(--dim); padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button:active { background: var(--on); color: var(--on-fg); }
+  button:disabled { color: var(--ctl-off); }
+  button:disabled:active { background: var(--ctl-bg); }
+  button.wide { min-width: 118px; }
+  button.mode { width: 28px; height: 20px; flex: none; padding: 0; border: 0; background: transparent; color: var(--dim);
+    display: flex; align-items: center; justify-content: center; }
+  button.mode:active { background: transparent; }
+  button.mode.on { color: var(--on); }
+  button.mode.fixed { color: var(--faint); pointer-events: none; }
+  .bar { display: flex; gap: 4px; align-items: center; }
+  .note { flex: 1; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   p { line-height: 1.5; }
 `;
 
@@ -100,9 +84,9 @@ function leafSvg(size, bars) {
     rects += '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + (-h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (h * 2).toFixed(1) + '" rx="' + (bw / 2).toFixed(1) + '"/>';
   }
   return '<svg class="leaf" viewBox="0 0 640 640" width="' + size + '" height="' + size + '" aria-hidden="true">' +
-    '<g transform="translate(330 310) rotate(-45)"><g fill="hsl(133, 30%, 60%)">' + rects + '</g>' +
-    '<path d="M-274 0H160" stroke="hsl(0, 0%, 21%)" stroke-width="22" stroke-linecap="round"/>' +
-    '<path d="M-362 0H-310" stroke="hsl(133, 30%, 60%)" stroke-width="30" stroke-linecap="round"/></g></svg>';
+    '<g transform="translate(330 310) rotate(-45)"><g fill="#8fbd99">' + rects + '</g>' +
+    '<path d="M-274 0H160" stroke="#181818" stroke-width="22" stroke-linecap="round"/>' +
+    '<path d="M-362 0H-310" stroke="#8fbd99" stroke-width="30" stroke-linecap="round"/></g></svg>';
 }
 const LEAF = leafSvg(20, 6);
 
@@ -145,10 +129,10 @@ function chooserHtml(info, levels) {
   if (info.ixml && (info.ixml.scene || info.ixml.take)) meta.push('Sc ' + (info.ixml.scene || '-') + ' Tk ' + (info.ixml.take || '-'));
   const warnings = info.warnings.map((w) => '<p class="warn">' + esc(w) + '</p>').join('');
   const body =
-    '<div class="head"><h1>' + LEAF + esc(info.fileName) + '</h1><span class="sub">' + esc(meta.join('   ')) + '</span></div>' + warnings +
-    '<div class="list" id="list"></div>' +
+    '<div class="panel"><div class="head"><h1>' + LEAF + esc(info.fileName) + '</h1><span class="sub">' + esc(meta.join('   ')) + '</span></div>' + warnings +
+    '<div class="list" id="list"></div></div>' +
     '<div class="bar"><button id="all">All</button><button id="none">None</button>' +
-    '<span class="note" id="note"></span><button id="cancel">Cancel</button><button id="go" class="primary">Import</button></div>';
+    '<span class="note" id="note"></span><button id="cancel">Cancel</button><button id="go" class="wide">Import</button></div>';
   const script = `
   var DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
   var HINT = "Click a name to rename. Click a ring to join two channels as stereo.";
@@ -285,9 +269,9 @@ function chooserHtml(info, levels) {
 
 function messageHtml(title, lines) {
   const body =
-    '<div class="head"><h1>' + LEAF + esc(title) + '</h1></div><div class="list" style="padding:10px 12px">' +
+    '<div class="panel"><div class="head"><h1>' + LEAF + esc(title) + '</h1></div><div class="list" style="padding:4px 12px 10px">' +
     lines.map((l) => '<p>' + esc(l) + '</p>').join('') +
-    '</div><div class="bar"><span class="note"></span><button id="ok" class="primary">OK</button></div>';
+    '</div></div><div class="bar"><span class="note"></span><button id="ok" class="wide">OK</button></div>';
   const script = `
   document.getElementById("ok").onclick = function () { send("OK"); };
   document.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === "Escape") send("OK"); });

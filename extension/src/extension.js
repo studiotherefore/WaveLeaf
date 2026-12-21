@@ -131,7 +131,7 @@ async function run(host) {
   } catch (e) {
     console.warn(TAG, 'could not read levels', e);
   }
-  const height = Math.min(660, 112 + info.channels.length * 28);
+  const height = Math.min(660, 96 + info.channels.length * 24);
   const reply = await showDialog(host, chooserHtml(info, levels), 720, Math.max(260, height));
   if (!reply || reply === 'CANCEL') return;
   let plan;
