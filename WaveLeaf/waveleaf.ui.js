@@ -29,6 +29,7 @@ var C = {
   accent: [1.0, 0.68, 0.2, 1],
   accentDim: [0.62, 0.45, 0.2, 1],
   wave: [0.56, 0.74, 0.6, 1],
+  played: [0.96, 0.98, 0.96, 1],
   waveOff: [0.32, 0.34, 0.32, 1],
   ok: [0.45, 0.8, 0.5, 1],
   bad: [1.0, 0.45, 0.4, 1],
@@ -649,7 +650,9 @@ function checkbox(x, y, on, hot) {
   }
 }
 
-function waveform(ch, x, y, w, h, on) {
+// hl, when given, marks a stretch being auditioned: { from, to, at } as fractions of the file.
+// Bars outside it dim, bars already played turn white.
+function waveform(ch, x, y, w, h, on, hl) {
   var g = mgraphics;
   var wv = st.waves[ch];
   var mid = y + h / 2;
@@ -672,12 +675,23 @@ function waveform(ch, x, y, w, h, on) {
   }
   var n = wv.levels.length;
   var bw = w / n;
-  color(on ? C.wave : C.waveOff);
-  for (var b = 0; b < n; b++) {
-    var a = Math.max(0.5, (wv.levels[b] / 255) * (h / 2));
-    g.rectangle(x + b * bw, mid - a, Math.max(1, bw - 0.6), a * 2);
+  // one pass per colour: 0 = normal, 1 = outside the stretch, 2 = already played
+  for (var pass = 0; pass < (hl ? 3 : 1); pass++) {
+    color(pass === 2 ? C.played : (pass === 1 ? C.waveOff : (on || hl ? C.wave : C.waveOff)));
+    var any = false;
+    for (var b = 0; b < n; b++) {
+      var kind = 0;
+      if (hl) {
+        var f = (b + 0.5) / n;
+        kind = (f < hl.from || f >= hl.to) ? 1 : (f < hl.at ? 2 : 0);
+      }
+      if (kind !== pass) continue;
+      var a = Math.max(0.5, (wv.levels[b] / 255) * (h / 2));
+      g.rectangle(x + b * bw, mid - a, Math.max(1, bw - 0.6), a * 2);
+      any = true;
+    }
+    if (any) g.fill();
   }
-  g.fill();
 }
 
 function peakText(ch) {
@@ -781,26 +795,25 @@ function drawRows(info, idle) {
         }
       }
 
+      var playing = st.play && st.play.ch === chan;
+      var hl = null;
+      if (playing) {
+        var total = info.duration;
+        var elapsed = Math.min(st.play.seconds, (new Date().getTime() - st.play.t0) / 1000);
+        hl = { from: st.play.startFraction, to: st.play.startFraction + st.play.seconds / total, at: st.play.startFraction + elapsed / total };
+      }
       if (paired) {
-        waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on);
-        waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on);
+        waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on, hl);
+        waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on, hl);
       } else {
-        waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on);
+        waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on, hl);
       }
       if (c.dbW) labelRight(paired ? pairPeakText(chan) : peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
       // click the waveform to listen from that point; click again to stop
       var waveHot = idle && c.waveW >= 30 && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { previewAt(chan, (mx - c.waveX) / c.waveW); });
-      var playing = st.play && st.play.ch === chan;
       if (playing) {
-        var total = info.duration;
-        var from = c.waveX + c.waveW * st.play.startFraction;
-        var span = Math.min(c.waveW * (st.play.seconds / total), c.waveX + c.waveW - from);
-        var elapsed = Math.min(st.play.seconds, (new Date().getTime() - st.play.t0) / 1000);
-        color(C.accentDim);
-        g.rectangle(from, c.y + ROW_H - 1.5, Math.max(2, span), 1.5);
-        g.fill();
         color([1, 1, 1, 1]);
-        g.rectangle(Math.min(c.waveX + c.waveW - 1.5, from + c.waveW * (elapsed / total)), c.y, 1.5, ROW_H);
+        g.rectangle(Math.min(c.waveX + c.waveW - 1.5, c.waveX + c.waveW * hl.at), c.y, 1.5, ROW_H);
         g.fill();
       } else if (waveHot) {
         color(C.text, 0.45);
