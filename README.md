@@ -13,7 +13,8 @@ Requires Live 12 Suite (or Standard with Max for Live). Built and tested on Live
 1. Drag `POLY.amxd` onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
 3. Untick channels you don't want. Click **ST** beside a channel to join it with the next one as a stereo track. Pairs named L/R in the recorder's metadata are joined automatically.
-4. Choose **At 1.1.1** or **At playhead**, then **Import**.
+4. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
+5. Choose **At 1.1.1** or **At playhead**, then **Import**.
 
 POLY writes one WAV per track into a folder named `<recording> (POLY)` beside the source file, appends new audio tracks to the Set, places each clip, turns Warp off, and then checks every clip's start, length and Warp state. The status line reports the result. Use Live's *Collect All and Save* to pull the files into your project.
 
@@ -37,11 +38,10 @@ node POLY/engine/cli.js split recording.wav --pairs 1-2 --channels 1,2,5
 
 - `node --test test/engine.test.js` runs the engine tests.
 - `node tools/build-device.js` regenerates `POLY/POLY.amxd` from code.
-- Self-test in Live: create `POLY/poly.autotest.txt` with a WAV path on line 1 and optionally `stereo` or `manual` on line 2, then load the device. It imports on load. Delete the file afterwards.
+- Self-test in Live: create `POLY/poly.autotest.txt` with a WAV path on line 1 and optionally `stereo`, `renamed`, `edit` or `manual` on line 2, then load the device. It imports on load. Delete the file afterwards.
 
 ## Known limits
 
 - A single output larger than 4 GB is refused.
-- Channel names can't be edited in the device; rename the tracks in Live.
 - Recordings the recorder split across several files are imported one file at a time.
 - The device is unfrozen, so it must stay in its folder with its scripts.

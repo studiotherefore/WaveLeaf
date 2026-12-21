@@ -75,6 +75,7 @@ maxApi.addHandler('extract', async (planText) => {
     const result = await extract(plan.path, {
       channels: [].concat(plan.channels || []).filter(Number.isInteger),
       pairs: [].concat(plan.pairs || []).filter((p) => p && p.left).map((p) => [p.left, p.right]),
+      names: plan.names || {},
       signal,
       onProgress: (p) => {
         const now = Date.now();

@@ -60,6 +60,19 @@ wire(node, 0, ui, 0);
 wire(ui, 0, node, 0);
 wire(ui, 1, dialog, 0);
 
+// In-place name editor. Listed first so it sits in front of the jsui; the jsui script
+// moves it over the clicked row and hides it again afterwards.
+const nameEdit = {
+  box: {
+    id: 'obj-' + ++n, maxclass: 'textedit', varname: 'polyname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
+    keymode: 1, lines: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Arial', fontsize: 10.0,
+    bgcolor: [0.05, 0.05, 0.05, 1.0], textcolor: [1.0, 0.82, 0.5, 1.0],
+    patching_rect: [300, 520, 100, 18], presentation: 1, presentation_rect: [DROP_W + 46, 24, 76, 16], hidden: 1,
+  },
+};
+boxes.unshift(nameEdit);
+wire(nameEdit.box.id, 0, ui, 0);
+
 const patcher = {
   patcher: {
     fileversion: 1,

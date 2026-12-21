@@ -31,6 +31,8 @@ var st = {
   info: null,
   sel: [],        // sel[i] true if channel i+1 is selected
   pairs: {},      // pairs[left] = right
+  names: {},      // names[channel] = custom name typed by the user
+  editing: 0,     // channel whose name is being edited, or 0
   atCursor: false,
   phase: 'idle',  // idle | extracting | importing
   progress: 0,
@@ -56,6 +58,8 @@ function poly_info(text) {
   st.info = info;
   st.sel = [];
   st.pairs = {};
+  st.names = {};
+  endEdit();
   var i;
   for (i = 0; i < info.channels.length; i++) st.sel.push(true);
   for (i = 0; i < info.pairs.length; i++) {
@@ -64,7 +68,7 @@ function poly_info(text) {
   st.phase = 'idle';
   if (info.channelCount > MAX_CH) setStatus('This file has ' + info.channelCount + ' channels; only the first ' + MAX_CH + ' are shown.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
-  else setStatus('Choose channels, then Import. Click ST to join two channels as stereo.', 'dim');
+  else setStatus('Click a name to rename it, ST to join two channels as stereo.', 'dim');
 }
 
 function poly_error() {
@@ -127,6 +131,67 @@ function formatDuration(s) {
   return m + ':' + (r < 10 ? '0' : '') + r;
 }
 
+function displayName(ch) {
+  if (st.names[ch]) return st.names[ch];
+  var info = st.info;
+  var nm = info.channels[ch - 1].name;
+  if (st.pairs[ch]) {
+    for (var p = 0; p < info.pairs.length; p++) {
+      if (info.pairs[p] && info.pairs[p].left === ch && info.pairs[p].right === st.pairs[ch]) return info.pairs[p].name;
+    }
+    return nm + ' + ' + info.channels[st.pairs[ch] - 1].name;
+  }
+  return nm;
+}
+
+// ---------- renaming (a textedit box moved over the clicked row) ----------
+
+function nameBox() {
+  return this.patcher.getnamed('polyname');
+}
+
+function beginEdit(ch) {
+  if (st.phase !== 'idle' || !st.info) return;
+  commitEdit();
+  var tb = nameBox();
+  if (!tb) return;
+  var i = ch - 1;
+  var x = 8 + Math.floor(i / ROWS) * COL_W + 28;
+  var y = GRID_Y + (i % ROWS) * ROW_H - 1;
+  var origin = box.getboxattr('presentation_rect');
+  st.editing = ch;
+  tb.setboxattr('presentation_rect', origin[0] + x, origin[1] + y, COL_W - 58, 16);
+  tb.message.apply(tb, ['set'].concat(displayName(ch).split(' ')));
+  tb.setboxattr('hidden', 0);
+  tb.message('select');
+  setStatus('Type a name and press Return.', 'dim');
+}
+
+function commitEdit() {
+  // Ask the textedit for its text; it answers through text() below.
+  if (!st.editing) return;
+  var tb = nameBox();
+  if (tb) tb.message('bang');
+  endEdit();
+}
+
+function endEdit() {
+  st.editing = 0;
+  var tb = nameBox();
+  if (tb) tb.setboxattr('hidden', 1);
+}
+
+// from the textedit: "text <name>" on Return or bang
+function text() {
+  if (!st.editing) return;
+  var ch = st.editing;
+  var value = arrayfromargs(arguments).join(' ').replace(/^\s+|\s+$/g, '');
+  if (value && value !== displayName(ch)) st.names[ch] = value;
+  else if (!value) delete st.names[ch];
+  endEdit();
+  setStatus('Click a name to rename it, ST to join two channels as stereo.', 'dim');
+}
+
 // ---------- actions ----------
 
 function browse() {
@@ -142,6 +207,7 @@ function toggleChannel(ch) {
 
 function togglePair(ch) {
   if (st.phase !== 'idle' || !st.info) return;
+  commitEdit();
   if (st.pairs[ch]) {
     delete st.pairs[ch];
   } else {
@@ -171,16 +237,18 @@ function startExtract() {
     return;
   }
   if (st.phase !== 'idle' || !st.info) return;
+  commitEdit();
   if (!selectedCount()) {
     setStatus('Select at least one channel.', 'bad');
     return;
   }
-  var plan = { path: st.info.path, channels: [], pairs: [] };
+  var plan = { path: st.info.path, channels: [], pairs: [], names: {} };
   for (var i = 0; i < st.info.channels.length; i++) {
     var ch = i + 1;
     if (partnerOf(ch)) continue;
     if (!st.sel[i]) continue;
     plan.channels.push(ch);
+    if (st.names[ch]) plan.names[ch] = st.names[ch];
     if (st.pairs[ch]) {
       plan.channels.push(st.pairs[ch]);
       plan.pairs.push({ left: ch, right: st.pairs[ch] });
@@ -411,16 +479,12 @@ function paint() {
       g.rectangle(x, y + 2, 10, 10);
       g.fill();
       (function (c) {
-        hits.push({ x: x, y: y, w: COL_W - 30, h: ROW_H, fn: function () { toggleChannel(c); } });
+        hits.push({ x: x, y: y, w: 28, h: ROW_H, fn: function () { toggleChannel(c); } });
+        hits.push({ x: x + 28, y: y, w: COL_W - 58, h: ROW_H, fn: function () { beginEdit(c); } });
       })(ch);
       label(ch < 10 ? ' ' + ch : '' + ch, x + 14, y + 11, C.dim);
       var paired = !!st.pairs[ch];
-      var nm = info.channels[i].name;
-      if (paired) {
-        var sug = null;
-        for (var p = 0; p < info.pairs.length; p++) if (info.pairs[p] && info.pairs[p].left === ch && info.pairs[p].right === st.pairs[ch]) sug = info.pairs[p].name;
-        nm = sug || (nm + ' + ' + info.channels[st.pairs[ch] - 1].name);
-      }
+      var nm = displayName(ch);
       label(nm, x + 30, y + 11, on ? C.text : C.dim, COL_W - 60);
       // stereo link
       if (paired || (ch < info.channels.length && !st.pairs[ch + 1])) {
@@ -458,6 +522,7 @@ function paint() {
 }
 
 function onclick(x, y) {
+  if (st.editing) commitEdit();
   for (var i = hits.length - 1; i >= 0; i--) {
     var h = hits[i];
     if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) {
@@ -474,6 +539,15 @@ function onresize() {
 // DEV-AUTOTEST (see poly.node.js)
 function poly_autotest(mode) {
   if (mode === 'manual') return;
+  if (mode === 'edit') {
+    beginEdit(3);
+    return;
+  }
+  if (mode === 'renamed') {
+    st.names[3] = 'Boom Mic';
+    togglePair(1);
+    st.names[1] = 'Mix';
+  }
   if (mode === 'stereo') {
     togglePair(1);
     toggleChannel(5);
