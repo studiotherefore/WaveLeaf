@@ -7,7 +7,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { inspect } = require('../WaveLeaf/engine/wav');
-const { extract } = require('../WaveLeaf/engine/extract');
+const { execFileSync } = require('child_process');
+const { extract, rangeLabel } = require('../WaveLeaf/engine/extract');
 const { overview } = require('../WaveLeaf/engine/overview');
 const { preview } = require('../WaveLeaf/engine/preview');
 
@@ -350,4 +351,94 @@ test('preview writes the requested slice as stereo, mono channels on both sides'
     assert.throws(() => preview(file, { left: spec.channels + 1, outPath: out }), /does not exist/);
     assert.strictEqual(sha(file), before, 'source file was modified');
   }
+});
+
+// ---------- ranges ----------
+
+test('a range export equals the same frames cut from a whole export', async () => {
+  for (const spec of [{ channels: 4, bits: 16, frames: 1000 }, { channels: 4, bits: 24, frames: 1000 }, { channels: 4, bits: 32, float: true, frames: 1000 }]) {
+    const { file, pcm } = writeWav(spec);
+    const bps = spec.bits / 8;
+    for (const [startFrame, endFrame] of [[200, 700], [0, 1], [999, 1000]]) {
+      const r = await extract(file, { channels: [1, 3, 4], pairs: [[3, 4]], startFrame, endFrame });
+      assert.strictEqual(r.frames, endFrame - startFrame);
+      assert.strictEqual(r.startFrame, startFrame);
+      assert.strictEqual(r.duration, (endFrame - startFrame) / 48000);
+      assert.ok(dataOf(r.outputs[0].path).data.equals(channelBytes(pcm, spec, [1]).subarray(startFrame * bps, endFrame * bps)));
+      assert.ok(dataOf(r.outputs[1].path).data.equals(channelBytes(pcm, spec, [3, 4]).subarray(startFrame * bps * 2, endFrame * bps * 2)));
+    }
+  }
+});
+
+test('bad ranges are refused', async () => {
+  const { file } = writeWav({ channels: 2, bits: 16, frames: 100 });
+  for (const [startFrame, endFrame] of [[50, 50], [60, 50], [-1, 50], [0, 101], [0.5, 50]]) {
+    await assert.rejects(extract(file, { startFrame, endFrame }), /range/i);
+  }
+});
+
+test('a range moves the bext time reference and leaves the rest of bext alone', async () => {
+  const timed = bextChunk('');
+  timed.writeUInt32LE(0xfffffff0, 8 + 338);
+  timed.writeUInt32LE(1, 8 + 342);
+  const { file } = writeWav({ channels: 1, bits: 16, frames: 1000 }, { before: [timed] });
+  const src = inspect(file).bextRaw;
+  const cut = inspect((await extract(file, { startFrame: 100, endFrame: 200 })).outputs[0].path).bextRaw;
+  assert.strictEqual(cut.readUInt32LE(338), 84);
+  assert.strictEqual(cut.readUInt32LE(342), 2);
+  assert.ok(cut.subarray(0, 338).equals(src.subarray(0, 338)) && cut.subarray(346).equals(src.subarray(346)));
+  const whole = inspect((await extract(file, {})).outputs[0].path).bextRaw;
+  assert.ok(whole.equals(src));
+});
+
+test('range file names', async () => {
+  assert.strictEqual(rangeLabel(864000, 2256000, 48000), '0m18.0s-0m47.0s');
+  assert.strictEqual(rangeLabel(876000, 2256000, 48000), '0m18.25s-0m47.0s');
+  assert.strictEqual(rangeLabel(179424000, 180816000, 48000), '1h02m18.0s-1h02m47.0s');
+  const { file } = writeWav({ channels: 2, bits: 16, rate: 1000, frames: 60000 }, { name: 'named.wav' });
+  const r = await extract(file, { pairs: 'none', names: { 2: 'Boom' }, startFrame: 18000, endFrame: 47000 });
+  assert.strictEqual(path.basename(r.outputs[1].path), 'named_2_Boom_0m18.0s-0m47.0s.wav');
+  assert.strictEqual(r.outputs[1].name, 'Boom');
+  const w = await extract(file, { pairs: 'none', names: { 2: 'Boom' }, startFrame: 0, endFrame: 60000 });
+  assert.strictEqual(path.basename(w.outputs[1].path), 'named_2_Boom.wav');
+});
+
+test('the 4 GB limit applies to the range, not the recording', async () => {
+  // A sparse RF64 file: 1 channel, 32-bit, 1.2 billion frames, almost none of it on disk.
+  const frames = 1200000000;
+  const dataBytes = frames * 4;
+  const ds = Buffer.alloc(28);
+  ds.writeBigUInt64LE(BigInt(dataBytes), 8);
+  ds.writeBigUInt64LE(BigInt(frames), 16);
+  const head = Buffer.alloc(12);
+  head.write('RF64', 0, 'latin1');
+  head.writeUInt32LE(0xffffffff, 4);
+  head.write('WAVE', 8, 'latin1');
+  const dataHead = Buffer.alloc(8);
+  dataHead.write('data', 0, 'latin1');
+  dataHead.writeUInt32LE(0xffffffff, 4);
+  const front = Buffer.concat([head, chunk('ds64', ds), fmtChunk({ channels: 1, bits: 32 }), dataHead]);
+  const file = path.join(tmp, 'huge.wav');
+  const mark = Buffer.alloc(4000);
+  for (let i = 0; i < 1000; i++) mark.writeInt32LE(i + 1, i * 4);
+  const fd = fs.openSync(file, 'w');
+  fs.writeSync(fd, front);
+  fs.ftruncateSync(fd, front.length + dataBytes);
+  fs.writeSync(fd, mark, 0, mark.length, front.length + 1100000000 * 4);
+  fs.closeSync(fd);
+  await assert.rejects(extract(file, {}), /4 GB/);
+  const r = await extract(file, { startFrame: 1100000000, endFrame: 1100001000 });
+  assert.ok(dataOf(r.outputs[0].path).data.equals(mark));
+  fs.unlinkSync(file);
+});
+
+test('command line split with --from and --to', () => {
+  const { file } = writeWav({ channels: 2, bits: 16, rate: 1000, frames: 60000 });
+  const cli = path.join(__dirname, '..', 'WaveLeaf', 'engine', 'cli.js');
+  const run = (...args) => execFileSync(process.execPath, [cli, 'split', file, '--pairs', 'none', ...args], { encoding: 'utf8', stdio: 'pipe' });
+  const paths = run('--from', '0:18', '--to', '47').trim().split('\n');
+  assert.strictEqual(paths.length, 2);
+  for (const p of paths) assert.strictEqual(inspect(p).frames, 29000);
+  assert.throws(() => run('--from', '50', '--to', '47'), (e) => e.status === 1 && /range/i.test(e.stderr));
+  assert.throws(() => run('--from', 'soon'), (e) => e.status === 2 && /time/i.test(e.stderr));
 });

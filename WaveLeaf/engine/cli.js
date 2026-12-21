@@ -3,8 +3,15 @@
 // Usage:
 //   node cli.js info  <file.wav>
 //   node cli.js split <file.wav> [--out <dir>] [--channels 1,2,5] [--pairs auto|none|1-2,5-6]
+//                                [--from <time>] [--to <time>]   times: 47, 1:02.5 or 1:02:18
 const { inspect } = require('./wav');
 const { extract } = require('./extract');
+
+// Seconds from "47", "1:02.5" or "1:02:18", or null.
+function parseTime(text) {
+  if (!/^(\d+:){0,2}\d+(\.\d{1,3})?$/.test(String(text))) return null;
+  return String(text).split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
 
 function describe(info) {
   const f = info.format;
@@ -25,7 +32,7 @@ function describe(info) {
 async function main(argv) {
   const [cmd, file, ...rest] = argv;
   if (!cmd || !file || !['info', 'split'].includes(cmd)) {
-    console.error('Usage: cli.js info <file.wav> [--json]\n       cli.js split <file.wav> [--out <dir>] [--channels 1,2] [--pairs auto|none|1-2,5-6]');
+    console.error('Usage: cli.js info <file.wav> [--json]\n       cli.js split <file.wav> [--out <dir>] [--channels 1,2] [--pairs auto|none|1-2,5-6] [--from 0:18] [--to 0:47]');
     return 2;
   }
   const opt = {};
@@ -36,6 +43,13 @@ async function main(argv) {
     else if (rest[i] === '--pairs') {
       const v = rest[++i];
       opt.pairs = v === 'auto' || v === 'none' ? v : v.split(',').map((p) => p.split('-').map(Number));
+    } else if (rest[i] === '--from' || rest[i] === '--to') {
+      const key = rest[i] === '--from' ? 'from' : 'to';
+      opt[key] = parseTime(rest[++i]);
+      if (opt[key] === null) {
+        console.error('Not a time: ' + rest[i] + '. Use 47, 1:02.5 or 1:02:18.');
+        return 2;
+      }
     } else {
       console.error('Unknown option: ' + rest[i]);
       return 2;
@@ -56,6 +70,11 @@ async function main(argv) {
       if (pct !== last && process.stderr.isTTY) process.stderr.write('\r' + pct + '%');
       last = pct;
     };
+    if (opt.from !== undefined || opt.to !== undefined) {
+      const rate = inspect(file).format.sampleRate;
+      if (opt.from !== undefined) opt.startFrame = Math.round(opt.from * rate);
+      if (opt.to !== undefined) opt.endFrame = Math.round(opt.to * rate);
+    }
     const result = await extract(file, opt);
     if (process.stderr.isTTY) process.stderr.write('\r');
     for (const w of result.warnings) console.log('Warning: ' + w);

@@ -7,6 +7,7 @@ const { inspect, WavError, FORMAT_FLOAT, FORMAT_PCM } = require('./wav');
 
 const MAX_OUTPUT_DATA = 0xffffffff - 4096; // plain RIFF limit per output file
 const BLOCK_BYTES = 8 * 1024 * 1024;
+const TIME_REFERENCE_AT = 338; // byte offset of the 64-bit TimeReference in a bext chunk
 
 function sanitize(name) {
   return String(name).replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
@@ -66,7 +67,27 @@ function uniquePath(dir, base, taken) {
   return candidate;
 }
 
-function buildHeader(info, channelCount, dataSize) {
+// "0m18.0s-0m47.0s", or with hours "1h02m18.0s-1h02m47.0s": how a range appears in a file name.
+function rangeLabel(startFrame, endFrame, sampleRate) {
+  const one = (frame) => {
+    const ms = Math.round((frame / sampleRate) * 1000);
+    const h = Math.floor(ms / 3600000);
+    const m = Math.floor((ms % 3600000) / 60000);
+    const s = ((ms % 60000) / 1000).toFixed(3).replace(/0{1,2}$/, '');
+    return (h ? h + 'h' + String(m).padStart(2, '0') : m) + 'm' + s + 's';
+  };
+  return one(startFrame) + '-' + one(endFrame);
+}
+
+// The bext chunk with its start time moved forward, so a range keeps true timecode.
+function shiftedBext(bextRaw, startFrame) {
+  if (!startFrame) return bextRaw;
+  const out = Buffer.from(bextRaw);
+  out.writeBigUInt64LE(BigInt.asUintN(64, out.readBigUInt64LE(TIME_REFERENCE_AT) + BigInt(startFrame)), TIME_REFERENCE_AT);
+  return out;
+}
+
+function buildHeader(info, channelCount, dataSize, startFrame) {
   const f = info.format;
   const parts = [];
   const fmtSize = f.isFloat ? 18 : 16;
@@ -88,12 +109,13 @@ function buildHeader(info, channelCount, dataSize) {
     parts.push(fact);
   }
   if (info.bextRaw && info.bextRaw.length >= 346) {
-    // Carry the Broadcast WAV chunk (timestamp, originator) over unchanged.
+    // Carry the Broadcast WAV chunk (timestamp, originator) over.
+    const bext = shiftedBext(info.bextRaw, startFrame);
     const h = Buffer.alloc(8);
     h.write('bext', 0, 'latin1');
-    h.writeUInt32LE(info.bextRaw.length, 4);
-    parts.push(h, info.bextRaw);
-    if (info.bextRaw.length % 2) parts.push(Buffer.alloc(1));
+    h.writeUInt32LE(bext.length, 4);
+    parts.push(h, bext);
+    if (bext.length % 2) parts.push(Buffer.alloc(1));
   }
   const dataHead = Buffer.alloc(8);
   dataHead.write('data', 0, 'latin1');
@@ -112,18 +134,26 @@ function defaultOutputDir(info) {
   return path.join(parsed.dir, parsed.name + ' (WaveLeaf)');
 }
 
-// options: { outputDir, channels, pairs, names, onProgress(fraction), signal: { cancelled } }
+// options: { outputDir, channels, pairs, names, startFrame, endFrame, onProgress(fraction), signal: { cancelled } }
+// startFrame and endFrame (not included) choose a range; the default is the whole recording.
 async function extract(filePath, options) {
   options = options || {};
   const info = inspect(filePath);
   const f = info.format;
   const plan = buildPlan(info, options);
   const outputDir = path.resolve(options.outputDir || defaultOutputDir(info));
+  const startFrame = options.startFrame === undefined ? 0 : options.startFrame;
+  const endFrame = options.endFrame === undefined ? info.frames : options.endFrame;
+  if (!Number.isInteger(startFrame) || !Number.isInteger(endFrame) || startFrame < 0 || endFrame > info.frames || endFrame <= startFrame) {
+    throw new WavError('The range does not fit this recording.');
+  }
+  const frames = endFrame - startFrame;
+  const suffix = frames === info.frames ? '' : '_' + rangeLabel(startFrame, endFrame, f.sampleRate);
 
   for (const out of plan) {
-    out.dataSize = info.frames * f.bytesPerSample * out.channels.length;
+    out.dataSize = frames * f.bytesPerSample * out.channels.length;
     if (out.dataSize > MAX_OUTPUT_DATA) {
-      throw new WavError('"' + out.name + '" would be larger than 4 GB, which is not supported yet. Import a shorter recording.');
+      throw new WavError('"' + out.name + '" would be larger than 4 GB, which is not supported yet. Import a shorter range.');
     }
   }
   fs.mkdirSync(outputDir, { recursive: true });
@@ -137,11 +167,11 @@ async function extract(filePath, options) {
     src = fs.openSync(info.path, 'r');
     for (const out of plan) {
       const number = out.channels.map((c) => String(c).padStart(pad, '0')).join('-');
-      out.path = uniquePath(outputDir, stem + '_' + number + '_' + sanitize(out.name), taken);
+      out.path = uniquePath(outputDir, stem + '_' + number + '_' + sanitize(out.name) + suffix, taken);
       out.tempPath = out.path + '.part';
       out.fd = fs.openSync(out.tempPath, 'wx');
       created.push(out);
-      fs.writeSync(out.fd, buildHeader(info, out.channels.length, out.dataSize));
+      fs.writeSync(out.fd, buildHeader(info, out.channels.length, out.dataSize, startFrame));
     }
 
     const bps = f.bytesPerSample;
@@ -151,10 +181,10 @@ async function extract(filePath, options) {
     for (const out of plan) out.buf = Buffer.allocUnsafe(framesPerRead * bps * out.channels.length);
 
     let framesDone = 0;
-    while (framesDone < info.frames) {
+    while (framesDone < frames) {
       if (options.signal && options.signal.cancelled) throw new WavError('Cancelled.');
-      const want = Math.min(framesPerRead, info.frames - framesDone);
-      const got = fs.readSync(src, inBuf, 0, want * block, info.data.offset + framesDone * block);
+      const want = Math.min(framesPerRead, frames - framesDone);
+      const got = fs.readSync(src, inBuf, 0, want * block, info.data.offset + (startFrame + framesDone) * block);
       if (got !== want * block) throw new WavError('Unexpected end of file while reading audio.');
       for (const out of plan) {
         const ob = out.buf;
@@ -188,7 +218,7 @@ async function extract(filePath, options) {
         fs.writeSync(out.fd, ob, 0, want * bps * n);
       }
       framesDone += want;
-      if (options.onProgress) options.onProgress(framesDone / info.frames);
+      if (options.onProgress) options.onProgress(framesDone / frames);
       await new Promise((resolve) => setImmediate(resolve)); // let cancel / progress through
     }
 
@@ -217,11 +247,12 @@ async function extract(filePath, options) {
     source: info.path,
     outputDir,
     sampleRate: f.sampleRate,
-    frames: info.frames,
-    duration: info.duration,
+    startFrame,
+    frames,
+    duration: frames / f.sampleRate,
     warnings: info.warnings,
     outputs: plan.map((o) => ({ path: o.path, name: o.name, channels: o.channels, stereo: o.channels.length === 2 })),
   };
 }
 
-module.exports = { extract, buildPlan, defaultOutputDir, sanitize };
+module.exports = { extract, rangeLabel, buildPlan, defaultOutputDir, sanitize };
