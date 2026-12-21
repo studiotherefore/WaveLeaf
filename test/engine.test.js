@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { inspect } = require('../WaveLeaf/engine/wav');
 const { extract } = require('../WaveLeaf/engine/extract');
+const { overview } = require('../WaveLeaf/engine/overview');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -288,4 +289,33 @@ test('large file stays within bounded memory', async () => {
   assert.strictEqual(info.frames, spec.frames * reps);
   assert.ok(data.subarray(0, one.length).equals(one));
   assert.ok(data.subarray(one.length * (reps - 1)).equals(one));
+});
+
+test('overview reports per-channel peaks and finds silent channels', () => {
+  const frames = 4800;
+  for (const spec of [{ bits: 16, full: 32768 }, { bits: 24, full: 8388608 }, { bits: 32, float: true, full: 1 }]) {
+    const bps = spec.bits / 8;
+    const pcm = Buffer.alloc(frames * 3 * bps);
+    // ch1: one negative spike at half scale in the last tenth; ch2: silent; ch3: constant quarter scale
+    const put = (frame, c, v) => {
+      const at = (frame * 3 + c) * bps;
+      if (spec.float) pcm.writeFloatLE(v, at);
+      else pcm.writeIntLE(Math.round(v * spec.full), at, bps);
+    };
+    put(4700, 0, -0.5);
+    for (let f = 0; f < frames; f++) put(f, 2, 0.25);
+    const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), fmtChunk({ channels: 3, bits: spec.bits, float: spec.float }), chunk('data', pcm)]);
+    const head = Buffer.alloc(8);
+    head.write('RIFF', 0, 'latin1');
+    head.writeUInt32LE(body.length, 4);
+    const file = path.join(tmp, 'overview' + spec.bits + '.wav');
+    fs.writeFileSync(file, Buffer.concat([head, body]));
+    const o = overview(file, 10);
+    assert.strictEqual(o.bins, 10);
+    assert.ok(Math.abs(o.max[0] - 0.5) < 1e-4);
+    assert.strictEqual(o.max[1], 0);
+    assert.ok(Math.abs(o.max[2] - 0.25) < 1e-4);
+    assert.ok(o.peaks[0][9] > 0.49 && o.peaks[0][0] === 0);
+    assert.ok(o.peaks[2].every((v) => Math.abs(v - 0.25) < 1e-4));
+  }
 });

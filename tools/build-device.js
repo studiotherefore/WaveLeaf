@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const UI_W = 560;
+const UI_W = 664; // the jsui covers the whole device
+const LEFT = 104; // file column drawn by the jsui (keep in step with waveleaf.ui.js)
 const DROP_W = 96;
 const H = 169;
 
@@ -38,14 +39,15 @@ const node = obj('node.script waveleaf.node.js', 160, 260, 1, ['', ''], {
 wire(thisdev, 0, start, 0);
 wire(start, 0, node, 0);
 
-const drop = box({
-  maxclass: 'dropfile', numinlets: 1, numoutlets: 2, outlettype: ['', ''],
-  patching_rect: [300, 20, DROP_W, 110], presentation: 1, presentation_rect: [4, 6, DROP_W, 132],
-});
-box({
-  maxclass: 'live.comment', text: 'Drop WAV above', numinlets: 1, numoutlets: 0, textjustification: 1,
-  patching_rect: [300, 135, DROP_W, 18], presentation: 1, presentation_rect: [4, 144, DROP_W, 18],
-});
+// Invisible drop target. Added to the front later so it sits over the drop zone
+// that the jsui draws in its left column.
+const dropBox = {
+  box: {
+    id: 'obj-' + ++n, maxclass: 'dropfile', numinlets: 1, numoutlets: 2, outlettype: ['', ''], border: 0.0,
+    patching_rect: [300, 20, DROP_W, 110], presentation: 1, presentation_rect: [8, 8, LEFT - 16, H - 16 - 26],
+  },
+};
+const drop = dropBox.box.id;
 const prepend = obj('prepend inspect', 300, 200, 1, ['']);
 const dialog = obj('opendialog', 420, 160, 1, ['', 'bang']);
 wire(drop, 0, prepend, 0);
@@ -54,7 +56,7 @@ wire(prepend, 0, node, 0);
 
 const ui = box({
   maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
-  patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [DROP_W + 8, 0, UI_W, H],
+  patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [0, 0, UI_W, H],
 });
 wire(node, 0, ui, 0);
 wire(ui, 0, node, 0);
@@ -65,11 +67,12 @@ wire(ui, 1, dialog, 0);
 const nameEdit = {
   box: {
     id: 'obj-' + ++n, maxclass: 'textedit', varname: 'wlname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
-    keymode: 1, lines: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Arial', fontsize: 10.0,
+    keymode: 1, lines: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Ableton Sans Medium', fontsize: 10.0,
     bgcolor: [0.05, 0.05, 0.05, 1.0], textcolor: [1.0, 0.82, 0.5, 1.0],
-    patching_rect: [300, 520, 100, 18], presentation: 1, presentation_rect: [DROP_W + 46, 24, 76, 16], hidden: 1,
+    patching_rect: [300, 520, 100, 18], presentation: 1, presentation_rect: [LEFT + 40, 30, 120, 16], hidden: 1,
   },
 };
+boxes.unshift(dropBox);
 boxes.unshift(nameEdit);
 wire(nameEdit.box.id, 0, ui, 0);
 

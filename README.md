@@ -12,9 +12,9 @@ Requires Live 12 Suite (or Standard with Max for Live). Built and tested on Live
 
 1. Drag `WaveLeaf.amxd` onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
-3. Untick channels you don't want. Click **ST** beside a channel to join it with the next one as a stereo track. Pairs named L/R in the recorder's metadata are joined automatically.
+3. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click **Stereo** beside a channel to join it with the next one as a stereo track. Pairs named L/R in the recorder's metadata are joined automatically.
 4. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
-5. Choose **At 1.1.1** or **At playhead**, then **Import**.
+5. Choose **Start** or **Playhead** for where the clips go, then **Import**.
 
 WaveLeaf writes one WAV per track into a folder named `<recording> (WaveLeaf)` beside the source file, appends new audio tracks to the Set, places each clip, turns Warp off, and then checks every clip's start, length and Warp state. The status line reports the result. Use Live's *Collect All and Save* to pull the files into your project.
 

@@ -12,6 +12,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { inspect } = require('../../WaveLeaf/engine/wav');
 const { extract, sanitize } = require('../../WaveLeaf/engine/extract');
+const { overview } = require('../../WaveLeaf/engine/overview');
 const { chooserHtml, messageHtml } = require('./dialog');
 
 const TAG = '[waveleaf]';
@@ -124,8 +125,14 @@ async function run(host) {
     throw e;
   }
 
-  const height = Math.min(640, 190 + info.channels.length * 28);
-  const reply = await showDialog(host, chooserHtml(info), 560, Math.max(300, height));
+  let levels = null;
+  try {
+    levels = overview(info, 96);
+  } catch (e) {
+    console.warn(TAG, 'could not read levels', e);
+  }
+  const height = Math.min(660, 112 + info.channels.length * 28);
+  const reply = await showDialog(host, chooserHtml(info, levels), 720, Math.max(260, height));
   if (!reply || reply === 'CANCEL') return;
   let plan;
   try {

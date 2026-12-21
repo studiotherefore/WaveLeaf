@@ -4,8 +4,10 @@ const fs = require('fs');
 const maxApi = require('max-api');
 const { inspect } = require('./engine/wav');
 const { extract, defaultOutputDir } = require('./engine/extract');
+const { overview } = require('./engine/overview');
 
 let job = null;
+const WAVE_BINS = 96;
 
 function bootVolumeName() {
   try {
@@ -59,11 +61,32 @@ async function doInspect(file) {
       warnings: info.warnings,
     };
     await maxApi.outlet('wl_info', encodeURIComponent(JSON.stringify(payload)));
+    // Waveform previews follow, one message per channel: channel, peak (linear), then
+    // WAVE_BINS levels from 0 to 255 on a 48 dB scale.
+    try {
+      const o = overview(info, WAVE_BINS);
+      const count = Math.min(f.channels, 32);
+      for (let c = 0; c < count; c++) {
+        const levels = Array.from(o.peaks[c], (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + 48) / 48) * 255))) : 0));
+        await maxApi.outlet('wl_wave', c + 1, o.max[c], ...levels);
+      }
+      await maxApi.outlet('wl_waves_done');
+    } catch (e) {
+      console.error('overview failed', e);
+    }
   } catch (e) {
     fail(e);
   }
 }
-maxApi.addHandler('inspect', (...parts) => doInspect(parts.join(' ')));
+let lastFile = '';
+maxApi.addHandler('inspect', (...parts) => {
+  lastFile = parts.join(' ');
+  return doInspect(lastFile);
+});
+maxApi.addHandler('resend', () => {
+  maxApi.outlet('wl_ready');
+  if (lastFile) return doInspect(lastFile);
+});
 
 maxApi.addHandler('extract', async (planText) => {
   if (job) return;
@@ -107,7 +130,8 @@ const autotest = require('path').join(__dirname, 'waveleaf.autotest.txt');
 if (fs.existsSync(autotest)) {
   setTimeout(async () => {
     const lines = fs.readFileSync(autotest, 'utf8').split('\n');
-    await doInspect(lines[0].trim());
+    lastFile = lines[0].trim();
+    await doInspect(lastFile);
     maxApi.outlet('wl_autotest', (lines[1] || 'auto').trim());
   }, 1500);
 }
