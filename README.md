@@ -61,3 +61,7 @@ node WaveLeaf/engine/cli.js split recording.wav --pairs 1-2 --channels 1,2,5
 - A single output larger than 4 GB is refused.
 - Recordings the recorder split across several files are imported one file at a time.
 - The device is unfrozen, so it must stay in its folder with its scripts.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
