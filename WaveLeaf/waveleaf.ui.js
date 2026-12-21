@@ -57,7 +57,7 @@ var hits = [];
 var job = null;
 var stepTask = null;
 var pendingOutputs = [];
-var HINT = 'Click a name to rename it.';
+var HINT = 'Click a name to rename. Click a ring to join two channels as stereo.';
 
 // ---------- messages from node.script ----------
 
@@ -185,7 +185,21 @@ function size() {
   return [box.rect[2] - box.rect[0], box.rect[3] - box.rect[1]];
 }
 
-// Geometry of one channel row. One, two or four columns depending on channel count.
+// Channels shown as rows: every channel except the right half of a stereo pair.
+function displayRows() {
+  var out = [];
+  var n = Math.min(st.info.channels.length, MAX_CH);
+  for (var ch = 1; ch <= n; ch++) if (!partnerOf(ch)) out.push(ch);
+  return out;
+}
+
+function slotOf(ch) {
+  var rows = displayRows();
+  for (var i = 0; i < rows.length; i++) if (rows[i] === ch) return i;
+  return 0;
+}
+
+// Geometry of the row in slot i. One, two or four columns depending on channel count.
 function cell(i) {
   var W = size()[0];
   var n = Math.min(st.info.channels.length, MAX_CH);
@@ -193,15 +207,14 @@ function cell(i) {
   var cw = (W - LEFT - PAD) / cols;
   var x = LEFT + Math.floor(i / ROWS) * cw;
   var y = GRID_Y + (i % ROWS) * ROW_H;
-  var nameW = cols === 1 ? 132 : (cols === 2 ? 84 : 58);
-  var stW = cols === 4 ? 16 : 42;
+  var nameW = cols === 1 ? 132 : (cols === 2 ? 84 : 46);
   var dbW = cols === 1 ? 46 : 0;
-  var nameX = x + 44;
+  var nameX = x + (cols === 4 ? 52 : 62);
   var waveX = nameX + nameW + 8;
-  var stX = x + cw - stW - 6;
+  var right = x + cw - 6;
   return {
-    cols: cols, x: x, y: y, w: cw, nameX: nameX, nameW: nameW,
-    waveX: waveX, waveW: stX - dbW - 8 - waveX, dbX: stX - dbW - 4, dbW: dbW, stX: stX, stW: stW
+    cols: cols, x: x, y: y, w: cw, iconX: x + 4, boxX: x + 23, numRight: nameX - 8,
+    nameX: nameX, nameW: nameW, waveX: waveX, waveW: right - dbW - (dbW ? 6 : 0) - waveX, dbRight: right, dbW: dbW
   };
 }
 
@@ -216,7 +229,7 @@ function beginEdit(ch) {
   commitEdit();
   var tb = nameBox();
   if (!tb) return;
-  var g = cell(ch - 1);
+  var g = cell(slotOf(ch));
   var origin = box.getboxattr('presentation_rect');
   st.editing = ch;
   tb.setboxattr('presentation_rect', origin[0] + g.nameX - 3, origin[1] + g.y - 2, g.nameW + 6, 16);
@@ -454,7 +467,7 @@ function stepVerify() {
   stepTask = null;
   st.phase = 'idle';
   if (problems.length) setStatus(good + ' of ' + total + ' imported. ' + problems[0] + (problems.length > 1 ? ' (+' + (problems.length - 1) + ' more)' : ''), 'bad');
-  else setStatus('Imported ' + total + (total === 1 ? ' track' : ' tracks') + '. Warp off, aligned, checked.', 'ok');
+  else setStatus('Imported ' + total + (total === 1 ? ' track' : ' tracks') + ', aligned, Warp off.', 'ok');
 }
 
 function importFailed(message) {
@@ -636,41 +649,57 @@ function drawFileColumn(H, idle) {
   button('browse', 'Browse', x, H - PAD - 18, w, 18, browse, 'plain', idle);
 }
 
+// Mono and stereo marks: one small ring, or two interlocking rings.
+function modeIcon(x, y, stereo, c) {
+  var g = mgraphics;
+  color(c);
+  g.set_line_width(1.3);
+  if (stereo) {
+    g.ellipse(x + 1.2, y + 2.4, 7.6, 7.6);
+    g.stroke();
+    g.ellipse(x + 6.2, y + 2.4, 7.6, 7.6);
+    g.stroke();
+  } else {
+    g.ellipse(x + 5, y + 3.7, 5, 5);
+    g.stroke();
+  }
+}
+
+function pairPeakText(ch) {
+  var a = st.waves[ch];
+  var b = st.waves[st.pairs[ch]];
+  if (!a || !b) return '';
+  var peak = Math.max(a.peak, b.peak);
+  if (peak < SILENT) return 'silent';
+  return (20 * Math.log(peak) / Math.LN10).toFixed(1) + ' dB';
+}
+
 function drawRows(info, idle) {
   var g = mgraphics;
-  var n = Math.min(info.channels.length, MAX_CH);
-  for (var i = 0; i < n; i++) {
-    var ch = i + 1;
-    var c = cell(i);
-    var left = partnerOf(ch);
-    var on = left ? st.sel[left - 1] : st.sel[i];
-    var rowHot = idle && st.hover.indexOf('row' + (left || ch) + ':') === 0;
-    if (rowHot) {
-      color(C.rowHover);
-      g.rectangle_rounded(c.x + 2, c.y, c.w - 4, ROW_H, 3, 3);
-      g.fill();
-    }
-    var base = c.y + 10;
-    labelRight(String(ch), c.x + 36, base, on ? C.dim : C.faint);
-    waveform(ch, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on);
-    if (c.dbW) labelRight(peakText(ch), c.dbX + c.dbW, base, on ? C.dim : C.faint);
+  var rows = displayRows();
+  for (var i = 0; i < rows.length; i++) {
+    (function (chan, c) {
+      var paired = !!st.pairs[chan];
+      var on = st.sel[chan - 1];
+      var id = 'row' + chan + ':';
+      if (idle && st.hover.indexOf(id) === 0) {
+        color(C.rowHover);
+        g.rectangle_rounded(c.x + 2, c.y, c.w - 4, ROW_H, 3, 3);
+        g.fill();
+      }
+      var base = c.y + 10;
 
-    if (left) {
-      // right half of a stereo pair: bracket joins it to the row above
-      color(on ? C.accentDim : C.faint);
-      g.set_line_width(1.5);
-      g.move_to(c.x + 11, c.y - ROW_H / 2 + 6);
-      g.line_to(c.x + 11, c.y + ROW_H / 2);
-      g.line_to(c.x + 16, c.y + ROW_H / 2);
-      g.stroke();
-      label(c.cols === 4 ? 'right' : 'right channel', c.nameX, base, C.faint, c.nameW);
-      continue;
-    }
+      // mono / stereo toggle
+      var next = chan + 1;
+      var canPair = paired || (next <= info.channels.length && !st.pairs[next]);
+      var modeHot = idle && canPair && hit(id + 'mode', c.iconX - 2, c.y, 19, ROW_H, function () { togglePair(chan); });
+      modeIcon(c.iconX, c.y, paired, paired ? C.accent : (modeHot ? C.text : (canPair ? C.dim : C.faint)));
 
-    (function (chan) {
-      var boxHot = idle && hit('row' + chan + ':box', c.x, c.y, 40, ROW_H, function () { toggleChannel(chan); });
-      checkbox(c.x + 6, c.y + 1.5, on, boxHot);
-      var nameHot = idle && hit('row' + chan + ':name', c.nameX - 4, c.y, c.nameW + 8, ROW_H, function () { beginEdit(chan); });
+      var boxHot = idle && hit(id + 'box', c.boxX - 3, c.y, c.nameX - c.boxX - 2, ROW_H, function () { toggleChannel(chan); });
+      checkbox(c.boxX, c.y + 1.5, on, boxHot);
+      labelRight(paired ? chan + '\u00b7' + st.pairs[chan] : String(chan), c.numRight, base, on ? C.dim : C.faint);
+
+      var nameHot = idle && hit(id + 'name', c.nameX - 4, c.y, c.nameW + 8, ROW_H, function () { beginEdit(chan); });
       if (st.editing !== chan) {
         label(displayName(chan), c.nameX, base, on ? C.text : C.dim, c.nameW);
         if (nameHot) {
@@ -679,29 +708,17 @@ function drawRows(info, idle) {
           g.fill();
         }
       }
-      // waveform also toggles the channel, like the checkbox
-      if (idle) hit('row' + chan + ':wave', c.waveX, c.y, c.waveW + c.dbW + 8, ROW_H, function () { toggleChannel(chan); });
 
-      var paired = !!st.pairs[chan];
-      if (paired || (chan < info.channels.length && !st.pairs[chan + 1])) {
-        var stHot = idle && hit('row' + chan + ':st', c.stX, c.y, c.stW, ROW_H, function () { togglePair(chan); });
-        var word = c.cols === 4 ? 'ST' : 'Stereo';
-        if (paired) {
-          color(C.accentDim);
-          g.rectangle_rounded(c.stX, c.y + 1, c.stW, ROW_H - 2, 4, 4);
-          g.fill();
-        } else if (stHot) {
-          color(C.buttonHover);
-          g.rectangle_rounded(c.stX, c.y + 1, c.stW, ROW_H - 2, 4, 4);
-          g.fill();
-        }
-        var tw = g.text_measure(word)[0];
-        g.set_font_size(9);
-        tw = g.text_measure(word)[0];
-        label(word, c.stX + (c.stW - tw) / 2, base - 0.5, paired ? [1, 0.93, 0.8, 1] : (stHot ? C.text : [0.44, 0.44, 0.44, 1]));
-        g.set_font_size(10);
+      if (paired) {
+        waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on);
+        waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on);
+      } else {
+        waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on);
       }
-    })(ch);
+      if (c.dbW) labelRight(paired ? pairPeakText(chan) : peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
+      // the waveform also toggles the channel, like the tick box
+      if (idle) hit(id + 'wave', c.waveX, c.y, c.waveW + c.dbW + 6, ROW_H, function () { toggleChannel(chan); });
+    })(rows[i], cell(i));
   }
 }
 

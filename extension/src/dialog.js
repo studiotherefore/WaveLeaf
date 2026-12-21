@@ -33,7 +33,7 @@ const STYLE = `
   .bracket::after { content: ""; position: absolute; left: 6px; top: -4px; width: 7px; height: 16px;
     border-left: 2px solid var(--accent-dim); border-bottom: 2px solid var(--accent-dim); }
   .row.off .bracket::after { border-color: var(--faint); }
-  .num { width: 20px; flex: none; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .num { width: 30px; flex: none; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
   input[type=checkbox] {
     appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0; flex: none; cursor: pointer;
     border: 1px solid var(--faint); border-radius: 4px; background: transparent; position: relative;
@@ -52,6 +52,13 @@ const STYLE = `
   input[type=text]:hover { border-color: var(--faint); }
   input[type=text]:focus { border-color: var(--accent); background: var(--input); }
   canvas { flex: 1; min-width: 40px; height: 18px; cursor: pointer; }
+  .wv2 { flex: 1; min-width: 40px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+  .wv2 canvas { flex: none; width: 100%; height: 8px; }
+  button.mode { width: 28px; height: 20px; flex: none; padding: 0; background: transparent; color: var(--dim);
+    display: flex; align-items: center; justify-content: center; }
+  button.mode:hover { background: hsl(0, 0%, 30%); color: var(--text); }
+  button.mode.on { color: var(--accent); }
+  button.mode.fixed { color: var(--faint); pointer-events: none; }
   .peak { width: 58px; flex: none; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   button {
     font: inherit; background: hsl(0, 0%, 27%); color: var(--text); border: 0;
@@ -144,7 +151,10 @@ function chooserHtml(info, levels) {
     '<span class="note" id="note"></span><button id="cancel">Cancel</button><button id="go" class="primary">Import</button></div>';
   const script = `
   var DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};
-  var HINT = "Click a name to rename it.";
+  var HINT = "Click a name to rename. Click a ring to join two channels as stereo.";
+  var RING = 'fill="none" stroke="currentColor" stroke-width="1.6"';
+  var MONO = '<svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><circle cx="12" cy="8" r="3.4" ' + RING + '/></svg>';
+  var STEREO = '<svg viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><circle cx="9" cy="8" r="5" ' + RING + '/><circle cx="15" cy="8" r="5" ' + RING + '/></svg>';
   var n = DATA.channels.length;
   var sel = [], names = {}, pair = {}; // pair[left] = right
   var silent = 0, i;
@@ -200,52 +210,59 @@ function chooserHtml(info, levels) {
     document.getElementById("note").textContent = note;
     var rows = document.querySelectorAll(".row");
     for (var i = 0; i < rows.length; i++) {
-      var ch = Number(rows[i].dataset.ch), owner = rightOf(ch) || ch, on = sel[owner - 1];
+      var on = sel[Number(rows[i].dataset.ch) - 1];
       rows[i].classList.toggle("off", !on);
-      drawWave(rows[i].querySelector("canvas"), DATA.channels[ch - 1], on);
+      var cs = rows[i].querySelectorAll("canvas");
+      for (var k = 0; k < cs.length; k++) drawWave(cs[k], DATA.channels[Number(cs[k].dataset.ch) - 1], on);
     }
   }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function toggle(ch) { sel[ch - 1] = !sel[ch - 1]; note = HINT; render(); }
+  function wave(ch) { var c = el("canvas"); c.dataset.ch = ch; return c; }
+  function pairPeak(ch) {
+    var a = DATA.channels[ch - 1], b = DATA.channels[pair[ch] - 1];
+    if (a.peak === undefined || b.peak === undefined) return "";
+    return peakText({ peak: Math.max(a.peak, b.peak), silent: a.silent && b.silent });
+  }
   function render() {
     var list = document.getElementById("list");
     var top = list.scrollTop;
     list.textContent = "";
     for (var ch = 1; ch <= n; ch++) (function (ch) {
+      if (rightOf(ch)) return; // shown inside its pair's row
       var c = DATA.channels[ch - 1];
-      var left = rightOf(ch);
-      var row = el("div", "row" + (left ? " right" : ""));
+      var paired = !!pair[ch];
+      var row = el("div", "row");
       row.dataset.ch = ch;
-      var canvas = el("canvas");
-      var peak = el("span", "peak", peakText(c));
-      if (left) {
-        row.appendChild(el("span", "bracket"));
-        row.appendChild(el("span", "num", ch));
-        row.appendChild(el("span", "label", "right channel"));
-        canvas.onclick = function () { toggle(left); };
-        row.appendChild(canvas); row.appendChild(peak);
-        row.appendChild(el("button", "link none", "Stereo"));
-        list.appendChild(row);
-        return;
-      }
+
+      var canPair = paired || (ch < n && !pair[ch + 1]);
+      var mode = el("button", "mode" + (paired ? " on" : "") + (canPair ? "" : " fixed"));
+      mode.innerHTML = paired ? STEREO : MONO;
+      mode.title = paired ? "Split back into two mono tracks" : "Join with channel " + (ch + 1) + " as one stereo track";
+      mode.setAttribute("aria-label", mode.title);
+      mode.onclick = function () {
+        if (pair[ch]) { delete pair[ch]; delete names[ch]; }
+        else { pair[ch] = ch + 1; sel[ch] = sel[ch - 1]; delete names[ch]; delete names[ch + 1]; }
+        note = HINT;
+        render();
+      };
+
       var box = el("input"); box.type = "checkbox"; box.checked = sel[ch - 1];
       box.onchange = function () { toggle(ch); };
       var name = el("input"); name.type = "text"; name.spellcheck = false;
       name.value = names[ch] || defaultName(ch);
       name.oninput = function () { names[ch] = name.value; };
       name.onkeydown = function (e) { if (e.key === "Enter") { e.stopPropagation(); name.blur(); } };
-      canvas.onclick = function () { toggle(ch); };
-      var canPair = pair[ch] || (ch < n && !pair[ch + 1]);
-      var link = el("button", "link" + (pair[ch] ? " on" : "") + (canPair ? "" : " none"), "Stereo");
-      link.title = pair[ch] ? "Split back into two mono tracks" : "Join with channel " + (ch + 1) + " as one stereo track";
-      link.onclick = function () {
-        if (pair[ch]) { delete pair[ch]; delete names[ch]; }
-        else { pair[ch] = ch + 1; sel[ch] = sel[ch - 1]; delete names[ch]; delete names[ch + 1]; }
-        note = HINT;
-        render();
-      };
-      row.appendChild(box); row.appendChild(el("span", "num", ch)); row.appendChild(name);
-      row.appendChild(canvas); row.appendChild(peak); row.appendChild(link);
+
+      var waves;
+      if (paired) { waves = el("div", "wv2"); waves.appendChild(wave(ch)); waves.appendChild(wave(pair[ch])); }
+      else waves = wave(ch);
+      waves.onclick = function () { toggle(ch); };
+
+      row.appendChild(mode); row.appendChild(box);
+      row.appendChild(el("span", "num", paired ? ch + "\u00b7" + pair[ch] : ch));
+      row.appendChild(name); row.appendChild(waves);
+      row.appendChild(el("span", "peak", paired ? pairPeak(ch) : peakText(c)));
       list.appendChild(row);
     })(ch);
     list.scrollTop = top;

@@ -4,7 +4,7 @@
 
 Import multichannel (poly) WAV files into Ableton Live as separate, aligned tracks. A Max for Live device and Live Extension for field-recorder files from Sound Devices MixPre, Zoom F-series and others.
 
-![The WaveLeaf device in Ableton Live, showing six channels with waveforms, peak levels and stereo buttons](assets/screenshots/device.jpg)
+![The WaveLeaf device in Ableton Live, showing a stereo pair and mono channels with waveforms and peak levels](assets/screenshots/device.jpg)
 
 ## Install
 
@@ -16,7 +16,7 @@ Requires Live 12 Suite (or Standard with Max for Live). Built and tested on Live
 
 1. Drag `WaveLeaf.amxd` onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
-3. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click **Stereo** beside a channel to join it with the next one as a stereo track. Pairs named L/R in the recorder's metadata are joined automatically.
+3. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
 4. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
 5. Choose **Start** or **Playhead** for where the clips go, then **Import**.
 
