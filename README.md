@@ -1,4 +1,6 @@
-# WaveLeaf
+<p align="center"><img src="assets/icon/WaveLeaf-512.png" width="128" height="128" alt="WaveLeaf icon: a leaf made of waveform bars"></p>
+
+<h1 align="center">WaveLeaf</h1>
 
 Import multichannel (poly) WAV files into Ableton Live as separate, aligned tracks. A Max for Live device and Live Extension for field-recorder files from Sound Devices MixPre, Zoom F-series and others.
 
