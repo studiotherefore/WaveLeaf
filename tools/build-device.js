@@ -1,0 +1,91 @@
+'use strict';
+// Generates POLY/POLY.amxd (unfrozen Max for Live audio effect) and POLY/POLY.maxpat.
+// Run: node tools/build-device.js
+const fs = require('fs');
+const path = require('path');
+
+const UI_W = 560;
+const DROP_W = 96;
+const H = 169;
+
+let n = 0;
+const boxes = [];
+const lines = [];
+function box(props) {
+  const id = 'obj-' + ++n;
+  boxes.push({ box: Object.assign({ id }, props) });
+  return id;
+}
+function obj(text, x, y, ins, outs, extra) {
+  return box(Object.assign({ maxclass: 'newobj', text, numinlets: ins, numoutlets: outs.length, outlettype: outs, patching_rect: [x, y, Math.max(60, text.length * 7 + 14), 22] }, extra || {}));
+}
+function wire(a, ao, b, bi) {
+  lines.push({ patchline: { source: [a, ao], destination: [b, bi || 0] } });
+}
+
+// audio passes straight through
+const pin = obj('plugin~', 20, 20, 2, ['signal', 'signal']);
+const pout = obj('plugout~', 20, 60, 2, ['signal', 'signal']);
+wire(pin, 0, pout, 0);
+wire(pin, 1, pout, 1);
+
+const thisdev = obj('live.thisdevice', 160, 20, 1, ['bang', 'int', 'int']);
+const start = box({ maxclass: 'message', text: 'script start', numinlets: 2, numoutlets: 1, outlettype: [''], patching_rect: [160, 60, 80, 22] });
+const node = obj('node.script poly.node.js', 160, 260, 1, ['', ''], {
+  saved_object_attributes: { autostart: 0, defer: 0, watch: 0 },
+  textfile: { filename: 'poly.node.js', flags: 0, embed: 0, autowatch: 1 },
+});
+wire(thisdev, 0, start, 0);
+wire(start, 0, node, 0);
+
+const drop = box({
+  maxclass: 'dropfile', numinlets: 1, numoutlets: 2, outlettype: ['', ''],
+  patching_rect: [300, 20, DROP_W, 110], presentation: 1, presentation_rect: [4, 6, DROP_W, 132],
+});
+box({
+  maxclass: 'live.comment', text: 'Drop WAV above', numinlets: 1, numoutlets: 0, textjustification: 1,
+  patching_rect: [300, 135, DROP_W, 18], presentation: 1, presentation_rect: [4, 144, DROP_W, 18],
+});
+const prepend = obj('prepend inspect', 300, 200, 1, ['']);
+const dialog = obj('opendialog', 420, 160, 1, ['', 'bang']);
+wire(drop, 0, prepend, 0);
+wire(dialog, 0, prepend, 0);
+wire(prepend, 0, node, 0);
+
+const ui = box({
+  maxclass: 'jsui', filename: 'poly.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
+  patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [DROP_W + 8, 0, UI_W, H],
+});
+wire(node, 0, ui, 0);
+wire(ui, 0, node, 0);
+wire(ui, 1, dialog, 0);
+
+const patcher = {
+  patcher: {
+    fileversion: 1,
+    appversion: { major: 8, minor: 6, revision: 2, architecture: 'x64', modernui: 1 },
+    classnamespace: 'box',
+    rect: [100, 100, 900, 600],
+    openinpresentation: 1,
+    default_fontsize: 10.0,
+    default_fontname: 'Arial Bold',
+    gridsize: [8.0, 8.0],
+    boxes,
+    lines,
+  },
+};
+
+const json = Buffer.from(JSON.stringify(patcher, null, '\t') + '\n', 'utf8');
+const head = Buffer.alloc(32);
+head.write('ampf', 0, 'latin1');
+head.writeUInt32LE(4, 4);
+head.write('aaaa', 8, 'latin1'); // audio effect
+head.write('meta', 12, 'latin1');
+head.writeUInt32LE(4, 16);
+head.writeUInt32LE(0, 20);
+head.write('ptch', 24, 'latin1');
+head.writeUInt32LE(json.length, 28);
+
+const dir = path.join(__dirname, '..', 'POLY');
+fs.writeFileSync(path.join(dir, 'POLY.amxd'), Buffer.concat([head, json]));
+console.log('Wrote ' + path.join(dir, 'POLY.amxd') + ' (' + (json.length + 32) + ' bytes)');

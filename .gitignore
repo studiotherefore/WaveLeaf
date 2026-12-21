@@ -1,0 +1,5 @@
+*.wav
+*.part
+* (POLY)/
+.DS_Store
+poly.autotest.txt
