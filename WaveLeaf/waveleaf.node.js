@@ -170,7 +170,14 @@ maxApi.addHandler('extract', async (planText) => {
     const plan = JSON.parse(decodeURIComponent(String(planText)));
     source = plan.path;
     let last = 0;
+    let frames = {};
+    if (plan.range) {
+      const info = inspect(plan.path);
+      const at = (seconds) => Math.min(info.frames, Math.round(seconds * info.format.sampleRate));
+      frames = { startFrame: at(plan.range.start), endFrame: at(plan.range.end) };
+    }
     const result = await extract(plan.path, {
+      ...frames,
       channels: [].concat(plan.channels || []).filter(Number.isInteger),
       pairs: [].concat(plan.pairs || []).filter((p) => p && p.left).map((p) => [p.left, p.right]),
       names: plan.names || {},

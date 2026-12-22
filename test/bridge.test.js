@@ -97,6 +97,7 @@ test('a check that cannot read the file ends without naming channels', async () 
   onSend = (m) => { if (m[0] === 'wl_waves_done') fs.unlinkSync(file); previous(m); };
   await handlers.inspect(file);
   assert.deepStrictEqual(await done, ['wl_checked']);
+  onSend = () => {};
 });
 
 test('a temporary preview is made for the asked stretch', async () => {
@@ -116,4 +117,15 @@ test('a recording that has gone is named in the error, for listening and for imp
   await handlers.preview(1, 0, 0, 0.1);
   await handlers.extract(encodeURIComponent(JSON.stringify({ path: path.join(tmp, 'small.wav'), channels: [1], pairs: [], names: {} })));
   assert.deepStrictEqual(named('wl_error'), [['wl_error', 'Cannot find small.wav.'], ['wl_error', 'Cannot find small.wav.']]);
+});
+
+test('an import of a range writes just those frames', async () => {
+  sent.length = 0;
+  const file = path.join(tmp, 'moved.wav'); // 10000 frames at 48 kHz
+  const run = (range) => handlers.extract(encodeURIComponent(JSON.stringify({ path: file, channels: [1], pairs: [], names: {}, range })));
+  await run({ start: 0.05, end: 0.1 });
+  await run({ start: 0.15, end: 10000 / 48000 + 0.0004 });
+  assert.deepStrictEqual(named('wl_error'), []);
+  const durations = named('wl_done').map((m) => JSON.parse(decodeURIComponent(m[1])).duration);
+  assert.deepStrictEqual(durations, [2400 / 48000, 2800 / 48000]);
 });

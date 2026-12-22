@@ -336,3 +336,187 @@ test('when the recording cannot be found the device stays usable and tries afres
   press(ui, 3, 30);
   assert.deepStrictEqual(ui.player().filter((m) => m[0] === 'open' || m[0] === 'seek'), [['open', '/rec/Take 7.wav'], ['seek', 30000, 75000]]);
 });
+
+// ---------- ranges ----------
+
+const RANGE = { start: 18, end: 47 };
+const rangeOf = (ui) => (ui.ctx.st.range ? { start: ui.ctx.st.range.start, end: ui.ctx.st.range.end } : null);
+// Presses at one time on a channel's waveform, moves in steps, and lets go at another.
+function sweep(ui, from, to, ch = 3) {
+  const { y } = ui.hit('row' + ch + ':wave');
+  const a = waveX(from);
+  const b = waveX(to);
+  ui.drag([[a, y], [a + (b - a) / 2, y], [b, y], [b, y]]);
+}
+function ranged(count = 6, silent = [], options) {
+  const ui = ready(count, silent, options);
+  sweep(ui, 18, 47);
+  ui.player();
+  return ui;
+}
+function type(ui, id, value) {
+  ui.clickOn(id);
+  ui.editor.value = value;
+  ui.send('text', ...value.split(' '));
+}
+
+test('dragging across a waveform chooses a range, in either direction, and plays nothing', () => {
+  for (const [a, b] of [[18, 47], [47, 18]]) {
+    const ui = ready(6, []);
+    sweep(ui, a, b);
+    assert.deepStrictEqual(rangeOf(ui), RANGE);
+    eq(ui.ctx.st.play, null);
+    eq(ui.player().length, 0);
+  }
+});
+
+test('moving 3 pixels or less is a click', () => {
+  const ui = ranged();
+  const { y } = ui.hit('row3:wave');
+  ui.drag([[450, y], [453, y], [453, y]]);
+  assert.deepStrictEqual(rangeOf(ui), RANGE);
+  eq(ui.ctx.st.play.ch, 3);
+});
+
+test('a drag that comes back to where it began is still a drag', () => {
+  const ui = ready(6, []);
+  const { y } = ui.hit('row3:wave');
+  ui.drag([[450, y], [480, y], [451, y], [451, y]]);
+  eq(ui.ctx.st.play, null);
+  assert.ok(rangeOf(ui));
+});
+
+test('edges can be dragged, past each other too, and a drag elsewhere starts over', () => {
+  const ui = ranged();
+  sweep(ui, 47, 60);
+  assert.deepStrictEqual(rangeOf(ui), { start: 18, end: 60 });
+  sweep(ui, 18, 70);
+  assert.deepStrictEqual(rangeOf(ui), { start: 60, end: 70 });
+  sweep(ui, 10, 20);
+  assert.deepStrictEqual(rangeOf(ui), { start: 10, end: 20 });
+});
+
+test('a range dragged to the very end has the exact length of the recording', () => {
+  const ui = ready(6, [], { duration: 75.33333 });
+  const { y } = ui.hit('row3:wave');
+  ui.drag([[400, y], [700, y], [700, y]]);
+  eq(rangeOf(ui).end, 75.33333);
+});
+
+test('playing keeps to the range from inside it, and to the recording from outside', () => {
+  const ui = ranged();
+  press(ui, 3, 20);
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 20000, 47000]]);
+  press(ui, 4, 60);
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 60000, 75000]]);
+  ui.clickOn('play');
+  ui.player();
+  ui.clickOn('play');
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 18000, 47000]]);
+});
+
+test('moving the end while listening carries on to the new end, or stops', () => {
+  const ui = ranged();
+  press(ui, 3, 20);
+  ui.send('wl_playpos', 30000);
+  ui.player();
+  sweep(ui, 47, 40);
+  assert.deepStrictEqual(ui.player(), [['seek', 30000, 40000]]);
+  sweep(ui, 40, 25);
+  eq(ui.ctx.st.play, null);
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 0), [[0]]);
+});
+
+test('clearing the range while listening carries on to the end of the recording', () => {
+  const ui = ranged();
+  press(ui, 3, 20);
+  ui.send('wl_playpos', 30000);
+  ui.player();
+  ui.clickOn('clear');
+  assert.deepStrictEqual(ui.player(), [['seek', 30000, 75000]]);
+});
+
+test('a range that does not touch what is playing leaves it alone', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 60);
+  ui.send('wl_playpos', 61000);
+  ui.player();
+  sweep(ui, 10, 20);
+  eq(ui.player().length, 0);
+  assert.ok(ui.ctx.st.play);
+});
+
+test('times can be typed', () => {
+  const ui = ranged();
+  assert.ok(shows(ui, '0:18.0') && shows(ui, '0:47.0') && shows(ui, '29.0 s'));
+  type(ui, 'timeStart', '0:05.5');
+  assert.deepStrictEqual(rangeOf(ui), { start: 5.5, end: 47 });
+  eq(ui.editor.hidden, 1);
+  for (const wrong of ['abc', '50', '9:00', '']) {
+    type(ui, 'timeStart', wrong);
+    assert.deepStrictEqual(rangeOf(ui), { start: 5.5, end: 47 });
+  }
+  type(ui, 'timeEnd', '61.25');
+  assert.deepStrictEqual(rangeOf(ui), { start: 5.5, end: 61.25 });
+  assert.ok(shows(ui, '1:01.25'));
+  type(ui, 'row2:name', 'Boom Left');
+  eq(ui.ctx.st.names[2], 'Boom Left');
+});
+
+test('clicking elsewhere accepts a typed time', () => {
+  const ui = ranged();
+  ui.clickOn('timeEnd');
+  ui.editor.value = '40';
+  ui.clickOn('row1:box');
+  assert.deepStrictEqual(rangeOf(ui), { start: 18, end: 40 });
+});
+
+test('long recordings show hours, and the length goes first when space is short', () => {
+  const ui = ready(6, [], { duration: 7500 });
+  ui.ctx.st.range = { start: 3738.125, end: 3767.25 };
+  assert.ok(shows(ui, '1:02:18.125') && shows(ui, '1:02:47.25') && shows(ui, 'Clear'));
+  ui.ctx.box.rect = [0, 0, 600, 169];
+  assert.ok(!shows(ui, '29.1 s') && shows(ui, 'Clear'));
+});
+
+test('Clear and another file remove the range', () => {
+  let ui = ranged();
+  ui.clickOn('clear');
+  eq(rangeOf(ui), null);
+  assert.ok(shows(ui, 'Click to listen. Drag to choose a range.'));
+  ui = ranged();
+  load(ui, 6, []);
+  eq(rangeOf(ui), null);
+});
+
+test('the import carries the range, or nothing when there is none', () => {
+  assert.deepStrictEqual(plan(ranged()).range, RANGE);
+  assert.ok(!('range' in plan(ready(6, []))));
+});
+
+test('a result takes the place of the times until the next click', () => {
+  const ui = ranged();
+  ui.send('wl_error', 'No space left.');
+  assert.ok(shows(ui, 'No space left.') && !shows(ui, '0:18.0'));
+  ui.click(620, 25);
+  assert.ok(shows(ui, '0:18.0') && !shows(ui, 'No space left.'));
+});
+
+test('the 30 second note is seen with a range too', () => {
+  const ui = ranged();
+  ui.ctx.st.temp = true;
+  type(ui, 'timeEnd', '1:10');
+  ui.clickOn('play');
+  ui.send('wl_preview', ui.ctx.st.play.ch, 18, 30, '/tmp/p.wav');
+  assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
+});
+
+test('while splitting, dragging and typing times do nothing', () => {
+  const ui = ranged();
+  const { y } = ui.hit('row3:wave');
+  ui.clickOn('import');
+  ui.drag([[320, y], [360, y], [360, y]]);
+  assert.deepStrictEqual(rangeOf(ui), RANGE);
+  eq(ui.hit('timeStart'), null);
+  eq(ui.hit('clear'), null);
+});

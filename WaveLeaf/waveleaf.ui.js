@@ -44,8 +44,9 @@ var C = {
   accent: [1.0, 0.678, 0.337, 1],      // lit marks on a display panel
   bad: [0.906, 0.412, 0.259, 1],
   wave: [0.56, 0.74, 0.6, 1],          // audio: WaveLeaf's own green, not themed
-  played: [0.96, 0.98, 0.96, 1]
+  played: [0.96, 0.98, 0.96, 1]        // already heard: white, or the text colour on a light theme
 };
+var WHITE = C.played;
 C.waveOff = C.faint;
 
 function themeColor(id, fallback) {
@@ -77,6 +78,8 @@ function loadTheme() {
   C.dim = mix(C.panel, C.text, 0.6);
   C.faint = mix(C.panel, C.text, 0.34);
   C.waveOff = C.faint;
+  // white marks what has been heard; on a light theme it would vanish
+  C.played = C.panel[0] + C.panel[1] + C.panel[2] > 1.5 ? C.text : WHITE;
 }
 
 var st = {
@@ -92,16 +95,18 @@ var st = {
   showSilent: false,
   top: 0,         // first visible row
   wheel: 0,       // wheel travel not yet used, in rows
-  drag: null,     // { dy } while the scrollbar is being dragged
-  editing: 0,     // channel whose name is being edited, or 0
+  range: null,    // { start, end } in seconds, or null for the whole recording
+  drag: null,     // while the button is down: { kind: 'scroll', dy } or { kind: 'wave', ch, x, edge, moved }
+  edge: '',       // range edge under the pointer: 'start', 'end' or ''
+  editing: 0,     // what is being typed: a channel (its name), 'start' or 'end' (a time), or 0
   atCursor: false,
   phase: 'idle',  // idle | extracting | importing
   progress: 0,
   status: 'Starting engine...',
-  statusKind: 'dim',
+  statusKind: 'dim', // dim: gives way to the range's times. bad, ok, note: stays until the next click
   hover: '',
   hoverX: 0,
-  play: null,     // while listening: { ch, start, end, at: seconds in the recording,
+  play: null,     // while listening: { ch, start, end, at: seconds in the recording, bound: stops at the range's end,
                   //   temp: from a temporary file, waiting: for that file, heard, t0, seen: clock }
   last: 0,        // last channel listened to
   routes: [],     // channel matrix connections in use: [input, output]
@@ -112,7 +117,9 @@ var hits = [];
 var job = null;
 var stepTask = null;
 var pendingOutputs = [];
-var HINT = 'Click a waveform to listen.';
+var HINT = 'Click to listen. Drag to choose a range.';
+var DRAG_FROM = 3;       // pixels; less than this is a click
+var timeBoxes = {};      // where the bottom row last drew the start and end times
 var playTask = null;
 
 // ---------- messages from node.script ----------
@@ -139,6 +146,7 @@ function wl_info(text) {
   st.top = 0;
   st.wheel = 0;
   st.drag = null;
+  st.range = null;
   st.last = 0;
   endEdit();
   stopPreview();
@@ -315,7 +323,7 @@ function scrollTo(row) {
   mgraphics.redraw();
 }
 
-// ---------- renaming (a textedit box moved over the clicked row) ----------
+// ---------- typing names and times (a textedit box moved over the clicked text) ----------
 
 function nameBox() {
   return this.patcher.getnamed('wlname');
@@ -324,27 +332,44 @@ function nameBox() {
 function beginEdit(ch) {
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
-  var tb = nameBox();
-  if (!tb) return;
-  st.editing = ch;
-  placeEditor();
-  tb.message.apply(tb, ['set'].concat(displayName(ch).split(' ')));
-  tb.setboxattr('hidden', 0);
-  tb.message('select');
+  if (!nameBox()) return;
+  openEditor(ch, displayName(ch));
   setStatus('Type a name and press Return.', 'dim');
 }
 
-// Puts the editor over its channel's row, or closes it if that row is no longer on screen.
+// which: 'start' or 'end'
+function beginTimeEdit(which) {
+  if (st.phase !== 'idle' || !st.range || !nameBox()) return;
+  commitEdit();
+  openEditor(which, timeText(st.range[which]));
+}
+
+function openEditor(what, value) {
+  var tb = nameBox();
+  st.editing = what;
+  placeEditor();
+  tb.message.apply(tb, ['set'].concat(value.split(' ')));
+  tb.setboxattr('hidden', 0);
+  tb.message('select');
+  mgraphics.redraw();
+}
+
+// Puts the editor over what it edits, or closes it if that row is no longer on screen.
 function placeEditor() {
   var tb = nameBox();
   if (!st.editing || !tb) return;
+  var origin = box.getboxattr('presentation_rect');
+  var t = timeBoxes[st.editing];
+  if (t) {
+    tb.setboxattr('presentation_rect', origin[0] + t.x - 4, origin[1] + t.y, t.w + 14, 16);
+    return;
+  }
   var slot = slotOf(st.editing);
   if (slot < 0) {
     commitEdit();
     return;
   }
   var g = cell(slot);
-  var origin = box.getboxattr('presentation_rect');
   tb.setboxattr('presentation_rect', origin[0] + g.nameX - 3, origin[1] + g.y - 2, g.nameW + 6, 16);
 }
 
@@ -362,11 +387,22 @@ function endEdit() {
   if (tb) tb.setboxattr('hidden', 1);
 }
 
-// from the textedit: "text <name>" on Return or bang
+// from the textedit: "text <what was typed>" on Return or bang
 function text() {
   if (!st.editing) return;
   var ch = st.editing;
   var value = arrayfromargs(arguments).join(' ').replace(/^\s+|\s+$/g, '');
+  if (ch === 'start' || ch === 'end') {
+    endEdit();
+    var seconds = parseTime(value);
+    var range = seconds === null || !st.range ? null : setEdge(st.range, ch, seconds, st.info.duration);
+    if (range) {
+      st.range = range;
+      rangeChanged();
+    }
+    mgraphics.redraw();
+    return;
+  }
   if (value && value !== displayName(ch)) st.names[ch] = value;
   else if (!value) delete st.names[ch];
   endEdit();
@@ -409,10 +445,10 @@ function playFrom(ch, at) {
     return;
   }
   var length = st.info.duration;
-  startPlay(ch, playSpan(null, Math.max(0, Math.min(at, length - MIN_RANGE)), length));
+  startPlay(ch, playSpan(st.range, Math.max(0, Math.min(at, length - MIN_RANGE)), length));
 }
 
-// The play button: the last channel listened to, from the beginning, or stop.
+// The play button: the last channel listened to, over the range or the whole recording, or stop.
 function playRange() {
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
@@ -420,7 +456,7 @@ function playRange() {
     stopPreview();
     return;
   }
-  startPlay(channelToPlay(), { start: 0, end: st.info.duration });
+  startPlay(channelToPlay(), st.range || { start: 0, end: st.info.duration });
 }
 
 function channelToPlay() {
@@ -436,7 +472,7 @@ function channelToPlay() {
 
 function startPlay(ch, span) {
   st.last = ch;
-  st.play = { ch: ch, start: span.start, end: span.end, at: span.start, temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
+  st.play = { ch: ch, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
   if (st.temp) {
     askForPreview();
   } else {
@@ -452,6 +488,38 @@ function startPlay(ch, span) {
   setStatus('Playing ' + displayName(ch), 'dim');
 }
 
+function endsWithRange(span) {
+  return !!st.range && span.start >= st.range.start && span.start < st.range.end;
+}
+
+// The range was moved or cleared: what is playing carries on to its new end, or stops if
+// that has passed. Listening outside the range is not affected.
+function rangeChanged() {
+  var p = st.play;
+  if (!p) return;
+  var inside = endsWithRange({ start: p.at });
+  if (!inside && !p.bound) return;
+  var end = st.range ? st.range.end : st.info.duration;
+  p.bound = !!st.range;
+  if (end === p.end) return;
+  if (p.at >= end) {
+    stopPreview();
+    return;
+  }
+  p.end = end;
+  p.t0 = p.seen = clock();
+  if (p.temp) {
+    // the temporary file holds the old stretch: ask for another
+    p.start = p.at;
+    p.waiting = true;
+    p.heard = false;
+    outlet(2, 0);
+    askForPreview();
+  } else {
+    outlet(2, 'seek', p.at * 1000, end * 1000);
+  }
+}
+
 function askForPreview() {
   outlet(0, 'preview', st.play.ch, st.pairs[st.play.ch] || 0, st.play.start, st.play.end);
 }
@@ -465,7 +533,7 @@ function wl_preview() {
   p.t0 = clock();
   if (p.end - p.start > a[2] + 0.01) {
     p.end = p.start + a[2];
-    setStatus('Limited to 30 seconds for this file.', 'dim');
+    setStatus('Limited to 30 seconds for this file.', 'note');
   }
   route(0, 1);
   outlet(3, 'snap', 1);
@@ -515,7 +583,7 @@ function endPlay() {
   playTask = null;
   st.play = null;
   outlet(3, 'snap', 0);
-  if (st.statusKind === 'dim') setStatus(HINT, 'dim');
+  if (st.statusKind === 'dim' || st.statusKind === 'note') setStatus(HINT, 'dim');
   else mgraphics.redraw();
 }
 
@@ -523,6 +591,44 @@ function endPlay() {
 function wl_playdone() {
   if (!st.play || st.play.waiting || clock() - st.play.t0 < 150) return; // the end of the previous one
   endPlay();
+}
+
+// ---------- the range ----------
+
+function timeText(seconds) {
+  return formatTime(seconds, st.info.duration >= 3600);
+}
+
+function clearRange() {
+  if (st.phase !== 'idle') return;
+  st.range = null;
+  st.edge = '';
+  rangeChanged();
+  mgraphics.redraw();
+}
+
+// A press on a channel's waveform: a drag chooses or changes the range, a click plays.
+function startWave(ch, x) {
+  st.drag = { kind: 'wave', ch: ch, x: x, edge: edgeAt(x, st.range, WAVE_X, WAVE_W, st.info.duration), moved: false };
+}
+
+function dragWave(x) {
+  var d = st.drag;
+  var length = st.info.duration;
+  if (!d.moved) {
+    if (Math.abs(x - d.x) <= DRAG_FROM) return;
+    d.moved = true;
+    // the point that stays: the other edge, or where the drag began
+    d.anchor = d.edge ? st.range[d.edge === 'start' ? 'end' : 'start'] : timeAt(d.x, WAVE_X, WAVE_W, length);
+  }
+  st.range = makeRange(d.anchor, timeAt(x, WAVE_X, WAVE_W, length), length);
+  mgraphics.redraw();
+}
+
+function dropWave() {
+  var d = st.drag;
+  if (d.moved) rangeChanged();
+  else playFrom(d.ch, timeAt(d.x, WAVE_X, WAVE_W, st.info.duration));
 }
 
 // ---------- actions ----------
@@ -597,6 +703,7 @@ function startExtract() {
   }
   var plan = importPlan(channelList());
   plan.path = st.info.path;
+  if (st.range) plan.range = { start: st.range.start, end: st.range.end };
   plan.names = {};
   for (var i = 0; i < plan.channels.length; i++) {
     var ch = plan.channels[i];
@@ -846,9 +953,9 @@ function checkbox(x, y, on) {
   }
 }
 
-// hl, when given, marks a stretch being auditioned: { from, to, at } as fractions of the file.
-// Bars outside it dim, bars already played turn white.
-function waveform(ch, x, y, w, h, on, hl) {
+// lit: stretches, as [from, to] fractions of the recording, that keep their colour; the rest
+// is grey. Without it, everything does. played: the stretch already heard, in white.
+function waveform(ch, x, y, w, h, on, lit, played) {
   var g = mgraphics;
   var wv = st.waves[ch];
   var mid = y + h / 2;
@@ -860,16 +967,15 @@ function waveform(ch, x, y, w, h, on, hl) {
   }
   var n = wv.levels.length;
   var bw = w / n;
-  // one pass per colour: 0 = normal, 1 = outside the stretch, 2 = already played
-  for (var pass = 0; pass < (hl ? 3 : 1); pass++) {
-    color(pass === 2 ? C.played : (pass === 1 ? C.waveOff : (on || hl ? C.wave : C.waveOff)));
+  // one pass per colour: 0 = lit, 1 = grey, 2 = already played
+  for (var pass = 0; pass < 3; pass++) {
+    color(pass === 2 ? C.played : (pass === 1 || !on ? C.waveOff : C.wave));
     var any = false;
     for (var b = 0; b < n; b++) {
-      var kind = 0;
-      if (hl) {
-        var f = (b + 0.5) / n;
-        kind = (f < hl.from || f >= hl.to) ? 1 : (f < hl.at ? 2 : 0);
-      }
+      var f = (b + 0.5) / n;
+      var kind = played && within(f, played) ? 2 : 1;
+      if (kind === 1 && !lit) kind = 0;
+      for (var k = 0; kind === 1 && k < lit.length; k++) if (within(f, lit[k])) kind = 0;
       if (kind !== pass) continue;
       var a = Math.max(0.5, (wv.levels[b] / 255) * (h / 2));
       g.rectangle(x + b * bw, mid - a, Math.max(1, bw - 0.6), a * 2);
@@ -877,6 +983,10 @@ function waveform(ch, x, y, w, h, on, hl) {
     }
     if (any) g.fill();
   }
+}
+
+function within(f, stretch) {
+  return f >= stretch[0] && f < stretch[1];
 }
 
 // The level shown for a row: the louder side of a pair. 'silent' once the whole recording
@@ -902,7 +1012,6 @@ function playButton(x, y, enabled) {
     g.move_to(x + 6.5, y + 4.5);
     g.line_to(x + 12.5, y + 8);
     g.line_to(x + 6.5, y + 11.5);
-    g.close_path();
   }
   g.fill();
 }
@@ -949,7 +1058,7 @@ function thumb(rowCount) {
 function drawScrollbar(rowCount) {
   var t = thumb(rowCount);
   if (!t) return;
-  var hot = hit('scroll', BAR_X - 3, GRID_Y, BAR_W + 6, VISIBLE_ROWS * ROW_H, startScroll) || st.drag;
+  var hot = hit('scroll', BAR_X - 3, GRID_Y, BAR_W + 6, VISIBLE_ROWS * ROW_H, startScroll) || (st.drag && st.drag.kind === 'scroll');
   color(C.faint, 0.35);
   mgraphics.rectangle_rounded(BAR_X, GRID_Y, BAR_W, VISIBLE_ROWS * ROW_H, BAR_W, BAR_W);
   mgraphics.fill();
@@ -961,7 +1070,7 @@ function drawScrollbar(rowCount) {
 // Pressing beside the thumb brings its middle to the pointer.
 function startScroll(x, y) {
   var t = thumb(displayRows().length);
-  st.drag = { dy: y >= t.y && y < t.y + t.h ? y - t.y : t.h / 2 };
+  st.drag = { kind: 'scroll', dy: y >= t.y && y < t.y + t.h ? y - t.y : t.h / 2 };
   dragScroll(y);
 }
 
@@ -1007,7 +1116,15 @@ function drawRows(info, idle) {
   var rows = displayRows();
   var list = channelList();
   st.top = clampScroll(st.top, rows.length);
-  for (var i = 0; i < Math.min(VISIBLE_ROWS, rows.length); i++) {
+  var shown = Math.min(VISIBLE_ROWS, rows.length);
+  var length = info.duration;
+  var range = st.range && [st.range.start / length, st.range.end / length];
+  if (range) {
+    color(C.text, 0.06);
+    g.rectangle(WAVE_X + range[0] * WAVE_W, GRID_Y, (range[1] - range[0]) * WAVE_W, shown * ROW_H);
+    g.fill();
+  }
+  for (var i = 0; i < shown; i++) {
     (function (chan, c) {
       var paired = !!st.pairs[chan];
       var on = st.sel[chan - 1];
@@ -1027,29 +1144,80 @@ function drawRows(info, idle) {
       if (st.editing !== chan) label(displayName(chan), c.nameX, base, on ? C.text : C.dim, c.nameW);
 
       var playing = st.play && st.play.ch === chan;
-      var hl = null;
-      if (playing) hl = { from: st.play.start / info.duration, to: st.play.end / info.duration, at: st.play.at / info.duration };
+      var lit = range ? [range] : null;
+      var played = null;
+      if (playing) {
+        played = [st.play.start / length, st.play.at / length];
+        lit = (lit || []).concat([[played[0], st.play.end / length]]);
+      }
       if (paired) {
-        waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on, hl);
-        waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on, hl);
+        waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on || playing, lit, played);
+        waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on || playing, lit, played);
       } else {
-        waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on, hl);
+        waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on || playing, lit, played);
       }
       labelRight(peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
-      // click the waveform to listen from that point; click again to stop
-      var waveHot = idle && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { playFrom(chan, timeAt(mx, c.waveX, c.waveW, info.duration)); });
+      // click to listen from that point, click again to stop, or drag to choose a range
+      var waveHot = idle && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { startWave(chan, mx); });
       if (playing) {
-        color([1, 1, 1, 1]);
-        g.rectangle(Math.min(c.waveX + c.waveW - 1.5, c.waveX + c.waveW * hl.at), c.y, 1.5, ROW_H);
+        color(C.played);
+        g.rectangle(Math.min(c.waveX + c.waveW - 1.5, c.waveX + c.waveW * played[1]), c.y, 1.5, ROW_H);
         g.fill();
-      } else if (waveHot) {
+      } else if (waveHot && !st.edge && !st.drag) {
         color(C.text, 0.45);
         g.rectangle(Math.max(c.waveX, Math.min(c.waveX + c.waveW - 1, st.hoverX)), c.y, 1, ROW_H);
         g.fill();
       }
     })(rows[st.top + i], cell(i));
   }
+  if (range) {
+    drawEdge('start', range[0], shown);
+    drawEdge('end', range[1], shown);
+  }
   drawScrollbar(rows.length);
+}
+
+// One edge of the range; wider while it can be, or is being, dragged.
+function drawEdge(which, at, rowsShown) {
+  var w = st.edge === which || (st.drag && st.drag.edge === which) ? 2 : 1;
+  color(C.accent);
+  mgraphics.rectangle(Math.min(WAVE_X + WAVE_W - w, Math.max(WAVE_X, WAVE_X + at * WAVE_W - w / 2)), GRID_Y, w, rowsShown * ROW_H);
+  mgraphics.fill();
+}
+
+// Start, end and length of the range, and Clear. Leaves out the length if room is short.
+function drawRange(x, y, room) {
+  var g = mgraphics;
+  var from = timeText(st.range.start);
+  var to = timeText(st.range.end);
+  var span = st.range.end - st.range.start;
+  var length = span < 60 ? span.toFixed(1) + ' s' : timeText(span);
+  function width(t) { return g.text_measure(t)[0]; }
+  var dash = width(' \u2013 ');
+  var needs = width(from) + dash + width(to) + 10 + width('Clear');
+  var dim = mix(C.surface, C.ctlFg, 0.6);
+  function time(which, text) {
+    timeBoxes[which] = { x: x, y: y, w: width(text) };
+    var hot = hit(which === 'start' ? 'timeStart' : 'timeEnd', x - 2, y, width(text) + 4, 16, function () { beginTimeEdit(which); });
+    if (st.editing !== which) label(text, x, y + 11.5, C.ctlFg);
+    if (hot && st.editing !== which) {
+      color(dim);
+      g.rectangle(x, y + 13.5, width(text), 1);
+      g.fill();
+    }
+    x += width(text);
+  }
+  time('start', from);
+  label(' \u2013 ', x, y + 11.5, dim);
+  x += dash;
+  time('end', to);
+  x += 10;
+  if (needs + width(length) + 10 <= room) {
+    label(length, x, y + 11.5, dim);
+    x += width(length) + 10;
+  }
+  var hot = hit('clear', x - 3, y, width('Clear') + 6, 16, clearRange);
+  label('Clear', x, y + 11.5, hot ? C.ctlFg : dim);
 }
 
 function paint() {
@@ -1122,6 +1290,8 @@ function paint() {
     color(C.ctlOn);
     g.rectangle_rounded(bx, by + 6, Math.max(4, (sw - tw - 4) * Math.max(0, Math.min(1, st.progress))), 4, 2, 2);
     g.fill();
+  } else if (st.range && st.statusKind === 'dim') {
+    drawRange(x, by, sw);
   } else if (info) {
     label(st.status, x, by + 11.5, st.statusKind === 'bad' ? C.bad : C.ctlFg, sw);
   }
@@ -1131,18 +1301,21 @@ function paint() {
 function infoFor(id) {
   if (!id) return 'Imports a multichannel WAV as separate, aligned tracks. Drop a file on the left to begin.';
   if (id === 'browse') return 'Choose a multichannel WAV file to import.';
-  if (id === 'all') return 'Tick every channel.';
-  if (id === 'none') return 'Untick every channel.';
+  if (id === 'all') return 'Tick every channel in the list.';
+  if (id === 'none') return 'Untick every channel in the list.';
   if (id === 'silent') return st.showSilent ? 'Hide the channels that are silent throughout the recording.' : 'Show the channels that are silent throughout the recording.';
   if (id === 'scroll') return 'Drag to see more channels, or use the mouse wheel.';
-  if (id === 'play') return st.play ? 'Stop listening.' : 'Listen to the last channel you clicked, from the beginning.';
+  if (id === 'play') return st.play ? 'Stop listening.' : (st.range ? 'Listen to the range, on the last channel you clicked.' : 'Listen to the recording, on the last channel you clicked.');
+  if (id === 'timeStart') return 'Start of the range. Click to type a time, such as 47, 1:02.5 or 1:02:18.';
+  if (id === 'timeEnd') return 'End of the range. Click to type a time, such as 47, 1:02.5 or 1:02:18.';
+  if (id === 'clear') return 'Remove the range and import the whole recording.';
   if (id === 'posStart') return 'Place the imported clips at the start of the Arrangement.';
   if (id === 'posCursor') return 'Place the imported clips at the Arrangement playhead.';
   if (id === 'import') return 'Split the ticked channels into audio files and add each as a new track, aligned, with Warp off.';
   if (id.indexOf(':mode') > 0) return 'Join this channel with the next one as a single stereo track, or split a stereo pair back into two.';
   if (id.indexOf(':box') > 0) return 'Tick to import this channel. Silent channels start unticked.';
   if (id.indexOf(':name') > 0) return 'Click to rename. The name is used for the track and the audio file.';
-  if (id.indexOf(':wave') > 0) return 'Click to hear this channel from that point. Click again to stop.';
+  if (id.indexOf(':wave') > 0) return 'Click to hear this channel from that point, and click again to stop. Drag to choose a range to import; drag its edges to change it.';
   return '';
 }
 
@@ -1163,6 +1336,7 @@ function hitAt(x, y) {
 
 function onclick(x, y) {
   if (st.editing) commitEdit();
+  if (st.phase === 'idle' && st.info && st.statusKind !== 'dim') setStatus(HINT, 'dim');
   var h = hitAt(x, y);
   if (h) h.fn(x, y);
 }
@@ -1170,10 +1344,13 @@ function onclick(x, y) {
 // Max calls this while the button is down, and once more with button 0 for the release.
 function ondrag(x, y, down) {
   if (!st.drag) return;
+  var wave = st.drag.kind === 'wave';
   if (down) {
-    dragScroll(y);
+    if (wave) dragWave(x);
+    else dragScroll(y);
     return;
   }
+  if (wave) dropWave();
   st.drag = null;
   mgraphics.redraw();
 }
@@ -1193,17 +1370,32 @@ function onidle(x, y) {
   var h = hitAt(x, y);
   var id = h ? h.id : '';
   var overWave = id.indexOf(':wave') > 0;
-  var lights = id === 'silent' || id === 'scroll' || st.hover === 'silent' || st.hover === 'scroll';
   if (id !== st.hover) showInfo(id);
+  pointAtEdge(overWave ? edgeAt(x, st.range, WAVE_X, WAVE_W, st.info.duration) : '');
   if (id !== st.hover || (overWave && x !== st.hoverX)) {
+    var redraw = overWave || lightsUp(id) || lightsUp(st.hover);
     st.hover = id;
     st.hoverX = x;
-    if (overWave || lights || st.hoverWasWave) mgraphics.redraw();
-    st.hoverWasWave = overWave;
+    if (redraw) mgraphics.redraw();
   }
 }
 
+// Parts drawn differently while the pointer is over them.
+function lightsUp(id) {
+  return id.indexOf(':wave') > 0 || id === 'silent' || id === 'scroll' || id === 'timeStart' || id === 'timeEnd' || id === 'clear';
+}
+
+// Shows that a range edge can be dragged: a left-right pointer, and a wider line in case
+// Max does not change the pointer.
+function pointAtEdge(edge) {
+  if (edge === st.edge) return;
+  st.edge = edge;
+  try { setcursor(edge ? 8 : 1); } catch (e) {}
+  mgraphics.redraw();
+}
+
 function onidleout() {
+  pointAtEdge('');
   if (st.hover) {
     st.hover = '';
     showInfo('');
