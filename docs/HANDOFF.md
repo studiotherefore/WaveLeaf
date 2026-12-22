@@ -58,13 +58,13 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 - In Live 12.4.17: device loads; file loads; waveforms and peaks; silent channels unticked; import of six tracks with the Warp and alignment check passing; stereo pair import; renamed import; the name editor opening, moving and closing; previews playing at the right speed when the file is 48 kHz and Live is at 44.1 kHz; the preview indicator; theme colours.
 - Range import: 0:18 to 0:47 of the sample gave four files identical to an ffmpeg cut, placed at the start.
 - The player on 8, 16, 24 and 32-bit and float files, 48 and 96 kHz, 6 and 32 channels, and a 5 GB RF64 file: measured in Live, results in the design document.
+- A recording on another disk (a mounted disk image, given to the player as `Volume:/path`) plays directly: the owner heard the right file and no temporary file was made. Live kept the file open, so the disk would not eject while it was loaded.
 - The owner has confirmed by hand that typing a rename works and that stereo pairs import. They also tried, and reported working: dropping files on the device, listening, dragging a range and its edges, typing a time, the play button, importing at the playhead, and made-up 16- and 32-channel files with the quiet channel check, scrolling, and showing and hiding silent channels.
 
 ## Not verified
 
 - Choosing a file through Browse (the dialog opens; a file was never picked by the assistant).
 - Saving and reopening a Set.
-- Listening to a recording on an external drive or card. The player is then given a `Volume:/path`, which has never been tried in Live, and it may keep the card from being ejected.
 - Pointer shape over a range's edge, wheel direction and speed, and whether Live's device area scrolls along. The owner reported no trouble but was not asked about each.
 - The temporary-file preview in Live, and what the player does when it cannot open a second file: if it keeps the first one, that one would play.
 - Track names from a real recorder file. The sample has no bext or iXML.
@@ -94,6 +94,8 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 - Split files go in `<recording> (WaveLeaf)` beside the source. The Live API does not expose the Set's folder.
 
 ## What is next
+
+Small and worth doing: let go of the recording when nothing is playing, so a recorder's card can be ejected. It needs a trial of how `sfplay~` closes a file. Imported clips also stay on the card, because split files are written beside the recording.
 
 1. A larger pop-out window for many channels, with zoom, opened from the device like the ones in Live's EQ and synthesizers. The owner chose the scrolling list first and this second.
 2. Package a release: a zip of the `WaveLeaf` folder attached to a GitHub Release, with install steps rewritten around the download. Freezing the device is the alternative, and is known to be fiddly with Node scripts.
