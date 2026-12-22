@@ -86,7 +86,7 @@ The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF
 - Previews and ranges are in the device only, not the extension.
 - A recording that Live's player cannot open is previewed from a temporary file, 30 seconds at a time. The same happens for one click if the recording is slow to start, for example on a disk that was asleep.
 - In recordings over 256 MB the extension marks very low channels as quiet and leaves them ticked; it does not read them in full as the device does.
-- Live keeps the loaded recording open, so a card or drive can't be ejected while its recording is in WaveLeaf.
+- Imported files are saved beside the recording. If that is on a card, the Set uses them from there, so use *Collect All and Save* before you eject the card.
 - Only the first 32 channels are listed and imported.
 - A single output larger than 4 GB is refused.
 - Recordings the recorder split across several files are imported one file at a time.

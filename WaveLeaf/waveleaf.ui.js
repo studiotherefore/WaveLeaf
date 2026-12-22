@@ -112,7 +112,8 @@ var st = {
                   //   t0: clock when it was sent there, still: ticks without movement }
   last: 0,        // last channel listened to
   routes: [],     // channel matrix connections in use: [input, output]
-  opened: false,  // the player has this recording open
+  opened: false,  // the player has a file open: the recording, or a temporary one. Only while listening
+  freeAt: 0,      // clock when the player will have let go of the last file
   failed: 0,      // times in a row that this recording did not start directly
   temp: false     // the player cannot play this recording directly
 };
@@ -124,6 +125,7 @@ var HINT = 'Click to listen. Drag to choose a range.';
 var DRAG_FROM = 3;       // pixels; less than this is a click
 var timeBoxes = {};      // where the bottom row last drew the start and end times
 var playTask = null;
+var startTask = null;    // a start that waits for the player to let go of the last file
 
 // ---------- messages from node.script ----------
 
@@ -158,7 +160,6 @@ function wl_info(text) {
   st.routes = [];
   st.temp = false;
   st.failed = 0;
-  openSource();
   var i;
   for (i = 0; i < channelCount(); i++) st.sel.push(true);
   for (i = 0; i < info.pairs.length; i++) {
@@ -212,7 +213,6 @@ function settleSilent(channels) {
 function wl_error() {
   cancelSteps();
   stopPreview();
-  st.opened = false; // the recording may have gone; start over with it next time
   st.temp = false;
   st.failed = 0;
   st.phase = 'idle';
@@ -420,15 +420,57 @@ var FULL = 0.9999999;    // full level; a decimal, so Max does not receive an in
 // Counted in timer ticks of 0.1 s, not by the clock: when Live is held up, the timer waits too.
 var NO_START = 5;        // no movement for this long: play from a temporary file
 var NO_MOVE = 10;        // no movement for this long later on: playback is over
+var LET_GO_MS = 100;     // a stop takes up to 34 ms in Live, and would end a new start that comes sooner
 var MAX_FAILED = 2;      // no start this often in a row: the player cannot play the recording
 
 function clock() {
   return new Date().getTime();
 }
 
-function openSource() {
-  outlet(2, 'open', st.info.playPath);
+// The recording is only open while it plays, so that a recorder's card can be ejected. It also
+// means that a file which cannot be opened is silent: the player would go on with the last one.
+function openFile(file) {
+  outlet(2, 'open', file);
   st.opened = true;
+}
+
+function closeFile() {
+  if (!st.opened) return;
+  outlet(2, 'fclose');
+  st.opened = false;
+  st.freeAt = clock() + LET_GO_MS;
+}
+
+function letGo() {
+  cancelStart();
+  outlet(2, 0);
+  st.freeAt = clock() + LET_GO_MS;
+  closeFile();
+}
+
+function cancelStart() {
+  if (startTask) startTask.cancel();
+  startTask = null;
+}
+
+// Starts what p stands for with fn, now or as soon as the player has let go of the last file.
+function whenFree(p, fn) {
+  cancelStart();
+  p.waiting = true;
+  var start = function () {
+    startTask = null;
+    p.waiting = false;
+    p.t0 = clock();
+    p.still = 0;
+    fn();
+  };
+  var left = st.freeAt - clock();
+  if (left <= 0) {
+    start();
+    return;
+  }
+  startTask = new Task(start, this);
+  startTask.schedule(left);
 }
 
 // Sends two of the player's channels (from 0) to the left and right outputs, and no others.
@@ -478,16 +520,20 @@ function channelToPlay() {
 }
 
 function startPlay(ch, span) {
-  if (st.play && (st.temp || st.play.temp)) outlet(2, 0); // the next file takes a moment to arrive
+  cancelStart();
+  if (st.play && (st.temp || st.play.temp)) letGo(); // another file is next
   st.last = ch;
-  st.play = { ch: ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), still: 0 };
+  st.play = { ch: ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: true, heard: false, t0: clock(), still: 0 };
   if (st.temp) {
     askForPreview();
   } else {
-    if (!st.opened) openSource();
-    route(ch - 1, (st.pairs[ch] || ch) - 1);
-    outlet(3, 'snap', 1);
-    outlet(2, 'seek', span.start * 1000, span.end * 1000);
+    var p = st.play;
+    whenFree(p, function () {
+      route(ch - 1, (st.pairs[ch] || ch) - 1);
+      outlet(3, 'snap', 1);
+      if (!st.opened) openFile(st.info.playPath);
+      outlet(2, 'seek', p.start * 1000, p.end * 1000);
+    });
   }
   if (playTask) playTask.cancel();
   playTask = new Task(playTick, this);
@@ -523,9 +569,9 @@ function rangeChanged() {
     p.start = p.at;
     p.waiting = true;
     p.heard = false;
-    outlet(2, 0);
+    letGo();
     askForPreview();
-  } else {
+  } else if (!p.waiting) {
     outlet(2, 'seek', p.at * 1000, end * 1000);
   }
 }
@@ -538,19 +584,17 @@ function askForPreview() {
 function wl_preview() {
   var a = arrayfromargs(arguments);
   var p = st.play;
-  if (!p || !p.waiting || p.ch !== a[0] || Math.abs(p.start - a[1]) > 0.001) return; // no longer wanted
-  p.waiting = false;
-  p.t0 = clock();
-  p.still = 0;
+  if (!p || !p.temp || !p.waiting || p.ch !== a[0] || Math.abs(p.start - a[1]) > 0.001) return; // no longer wanted
   if (p.end - p.start > a[2] + 0.01) {
     p.end = p.start + a[2];
     setStatus('Limited to 30 seconds ' + (st.temp ? 'for this file.' : 'this time.'), 'note');
   }
-  route(0, 1);
-  outlet(3, 'snap', 1);
-  outlet(2, 'open', a.slice(3).join(' '));
-  st.opened = false; // the player no longer holds the recording
-  outlet(2, 'seek', 0, a[2] * 1000);
+  whenFree(p, function () {
+    route(0, 1);
+    outlet(3, 'snap', 1);
+    openFile(a.slice(3).join(' '));
+    outlet(2, 'seek', 0, a[2] * 1000);
+  });
 }
 
 // The player's position in the file it is playing, in milliseconds. 0 when nothing plays.
@@ -577,7 +621,7 @@ function playTick() {
     if (p.temp) {
       // nothing moves at all, so the recording was not to blame
       stopPreview();
-      st.temp = st.opened = false;
+      st.temp = false;
       st.failed = 0;
       setStatus('No sound from Live. Is audio on?', 'bad');
       return;
@@ -587,20 +631,22 @@ function playTick() {
     p.temp = p.waiting = true;
     st.failed++;
     st.temp = st.failed >= MAX_FAILED;
-    outlet(2, 0);
+    letGo();
     askForPreview();
   }
 }
 
 function stopPreview() {
   if (!st.play) return;
+  letGo();
   endPlay();
-  outlet(2, 0);
 }
 
 function endPlay() {
   if (playTask) playTask.cancel();
   playTask = null;
+  cancelStart();
+  closeFile();
   st.play = null;
   outlet(3, 'snap', 0);
   if (st.statusKind === 'dim' || st.statusKind === 'note') setStatus(HINT, 'dim');

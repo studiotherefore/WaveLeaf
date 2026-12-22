@@ -191,18 +191,10 @@ function ready(count, silent, options) {
 }
 const seeks = (messages) => messages.filter((m) => m[0] === 'seek');
 
-test('a file is opened in the player once, when it loads', () => {
-  const ui = loaded(6, []);
-  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 'open'), [['open', '/rec/Take 7.wav']]);
-  press(ui, 3, 37.5);
-  press(ui, 4, 10);
-  eq(ui.player().filter((m) => m[0] === 'open').length, 0);
-});
-
 test('a click plays that channel on both sides from that point to the end', () => {
   const ui = ready(6, []);
   press(ui, 3, 37.5);
-  assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, ON, 10], ['matrix', 2, 1, ON, 10], ['snap', 1], ['seek', 37500, 75000]]);
+  assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, ON, 10], ['matrix', 2, 1, ON, 10], ['snap', 1], ['open', '/rec/Take 7.wav'], ['seek', 37500, 75000]]);
   assert.ok(shows(ui, 'Playing Mic 3'));
 });
 
@@ -308,6 +300,7 @@ test('a file that does not move in the player is played from a temporary file in
   ui.reach(35);
   eq(ui.ctx.st.play.at, 35);
   press(ui, 4, 70); // the recording itself is tried once more
+  ui.wait(100);
   assert.deepStrictEqual(ui.player().filter((m) => m[0] === 0 || m[0] === 'open' || m[0] === 'seek'), [[0], ['open', '/rec/Take 7.wav'], ['seek', 70000, 75000]]);
   ui.wait(600);
   eq(ui.toNode('preview').length, 2);
@@ -558,7 +551,7 @@ test('a new file starts with nothing left over from the last', () => {
   assert.ok(shows(ui, 'Mic 2') && !shows(ui, 'Boom Left'));
   assert.deepStrictEqual(ticked(ui), span(2, 6)); // channel 1 was touched in the last file, not in this one
   const m = ui.player();
-  const order = [0, 'open'].map((name) => m.findIndex((x) => x[0] === name));
+  const order = [0, 'fclose'].map((name) => m.findIndex((x) => x[0] === name));
   assert.ok(order[0] >= 0 && order[0] < order[1]);
   assert.ok(m.some((x) => x[0] === 'matrix' && x[1] === 'clear'));
   assert.ok(m.some((x) => x[0] === 'snap' && x[1] === 0));
@@ -643,6 +636,7 @@ test('one slow start does not limit the recording to 30 seconds from then on', (
     ui.reach(31);
     ui.player();
     press(ui, 4, 30);
+    ui.wait(100);
     assert.deepStrictEqual(seeks(ui.player()), [['seek', 30000, 75000]]);
     ui.reach(31); // plays: the slow start is forgotten
     ui.clickOn('play');
@@ -701,4 +695,75 @@ test('an import that Live breaks off ends with a message, and the device stays u
     eq(ui.toNode('finished').length, 1);
     assert.ok(shows(ui, 'Import stopped: Live said no'));
   }
+});
+
+// ---------- letting go of the recording, so a card can be ejected ----------
+
+// what the player was told about files and playing, since the last look
+const orders = (ui) => ui.player().filter((m) => [0, 'open', 'seek', 'fclose'].includes(m[0]));
+
+test('the recording is only open while it plays', () => {
+  const ui = loaded(6, []);
+  eq(orders(ui).length, 0);
+  press(ui, 3, 30);
+  assert.deepStrictEqual(orders(ui), [['open', '/rec/Take 7.wav'], ['seek', 30000, 75000]]);
+  ui.reach(31);
+  press(ui, 4, 40); // another channel of the same recording
+  assert.deepStrictEqual(orders(ui), [['seek', 40000, 75000]]);
+  ui.reach(41);
+  press(ui, 4, 40);
+  assert.deepStrictEqual(orders(ui), [[0], ['fclose']]);
+  press(ui, 3, 74);
+  ui.reach(74.9);
+  orders(ui);
+  ui.wait(200);
+  ui.send('wl_playdone'); // played to its end
+  assert.deepStrictEqual(orders(ui), [['fclose']]);
+});
+
+test('a file that is dropped while another plays is not opened yet', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.reach(31);
+  ui.player();
+  load(ui, 4, []);
+  assert.deepStrictEqual(orders(ui), [[0], ['fclose']]);
+});
+
+test('after a temporary file the recording starts once the player has let go of it', () => {
+  const temporary = () => {
+    const ui = ready(6, []);
+    press(ui, 3, 30);
+    ui.wait(600);
+    assert.deepStrictEqual(orders(ui), [['open', '/rec/Take 7.wav'], ['seek', 30000, 75000], [0], ['fclose']]);
+    ui.send('wl_preview', 3, 30, 30, '/tmp/p.wav');
+    ui.runTasks();
+    ui.reach(31);
+    ui.player();
+    press(ui, 4, 30);
+    assert.deepStrictEqual(orders(ui), [[0], ['fclose']]);
+    return ui;
+  };
+  let ui = temporary();
+  ui.send('wl_preview', 4, 30, 30, '/tmp/late.wav'); // not asked for
+  eq(orders(ui).length, 0);
+  ui.wait(100);
+  assert.deepStrictEqual(orders(ui), [['open', '/rec/Take 7.wav'], ['seek', 30000, 75000]]);
+  ui.reach(31);
+  eq(ui.ctx.st.play.at, 31);
+  ui = temporary();
+  press(ui, 4, 30); // stopped before it began
+  ui.wait(200);
+  eq(orders(ui).filter((m) => m[0] === 'open' || m[0] === 'seek').length, 0);
+});
+
+test('a range changed while the player lets go of a file counts for the start that follows', () => {
+  const ui = ranged();
+  ui.ctx.st.freeAt = 2e12; // the player is still busy
+  press(ui, 3, 20);
+  ui.ctx.st.range = { start: 18, end: 40 };
+  ui.ctx.rangeChanged();
+  eq(orders(ui).length, 0);
+  ui.runTasks();
+  assert.deepStrictEqual(orders(ui), [['open', '/rec/Take 7.wav'], ['seek', 20000, 40000]]);
 });

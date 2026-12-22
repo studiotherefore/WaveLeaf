@@ -73,6 +73,7 @@ function createUi() {
       ui.click(p.x, p.y);
     },
     drag(points) {
+      now += 150; // nobody clicks again sooner
       paint();
       ctx.onclick(...points[0], 1);
       points.slice(1).forEach((p, i) => ctx.ondrag && ctx.ondrag(...p, i === points.length - 2 ? 0 : 1));
