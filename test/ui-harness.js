@@ -1,0 +1,88 @@
+'use strict';
+// Runs the real interface script outside Max, with stand-ins for the objects Max provides.
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const dir = path.join(__dirname, '..', 'WaveLeaf');
+
+function createUi() {
+  const sent = [];   // outlet calls: [outlet, ...args]
+  const tasks = [];  // scheduled Tasks; run them with runTasks()
+  let texts = [];    // what the last paint wrote: { text, x, y }
+  let pen = [0, 0];
+
+  const drawing = {
+    text_measure: (t) => [String(t).length * 4.5, 10],
+    move_to: (x, y) => { pen = [x, y]; },
+    show_text: (t) => { texts.push({ text: String(t), x: pen[0], y: pen[1] }); },
+  };
+  const mgraphics = new Proxy(drawing, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true });
+
+  // the hidden textedit used for typing names
+  const editor = {
+    value: '', hidden: 1, rect: null,
+    setboxattr(name, ...v) {
+      if (name === 'hidden') this.hidden = v[0];
+      if (name === 'presentation_rect') this.rect = v;
+    },
+    message(name, ...v) {
+      if (name === 'set') this.value = v.join(' ');
+      if (name === 'bang') ctx.text(...this.value.split(' '));
+    },
+  };
+
+  class Task {
+    constructor(fn, owner) { this.fn = fn; this.owner = owner; }
+    schedule() { if (!tasks.includes(this)) tasks.push(this); }
+    repeat() { this.schedule(); }
+    cancel() { const i = tasks.indexOf(this); if (i >= 0) tasks.splice(i, 1); }
+  }
+
+  const ctx = vm.createContext({
+    mgraphics, Task,
+    LiveAPI: class {},
+    box: { rect: [0, 0, 664, 169], getboxattr: () => [0, 0, 664, 169], setboxattr: () => {} },
+    max: { getcolor: () => undefined },
+    patcher: { getnamed: () => editor },
+    outlet: (n, ...args) => { sent.push([n, ...args.flat()]); },
+    arrayfromargs: (args) => Array.from(args),
+    setcursor: () => {},
+    post: () => {},
+    include: (name) => { vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf8'), ctx, { filename: name }); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(dir, 'waveleaf.ui.js'), 'utf8'), ctx, { filename: 'waveleaf.ui.js' });
+
+  const paint = () => { texts = []; ctx.paint(); };
+  const ui = {
+    ctx, sent, editor,
+    send: (name, ...args) => ctx[name](...args),
+    // Centre of a clickable area in a fresh drawing, or null.
+    hit(id) {
+      paint();
+      const h = ctx.hits.find((e) => e.id === id);
+      return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : null;
+    },
+    // As in Live: a press, then a drag message with button 0 for the release.
+    click(x, y) { ui.drag([[x, y], [x, y]]); },
+    clickOn(id) {
+      const p = ui.hit(id);
+      if (!p) throw new Error('nothing to click: ' + id);
+      ui.click(p.x, p.y);
+    },
+    drag(points) {
+      paint();
+      ctx.onclick(...points[0], 1);
+      points.slice(1).forEach((p, i) => ctx.ondrag && ctx.ondrag(...p, i === points.length - 2 ? 0 : 1));
+    },
+    texts: () => { paint(); return texts.map((t) => t.text); },
+    // channels whose rows are on screen
+    visible: () => { paint(); return Array.from(ctx.hits).filter((h) => /^row\d+:box$/.test(h.id)).map((h) => parseInt(h.id.slice(3), 10)); },
+    // everything sent to node.script under this name
+    toNode: (name) => sent.filter((m) => m[0] === 0 && m[1] === name).map((m) => m.slice(2)),
+    runTasks() { tasks.splice(0).forEach((t) => t.fn.call(t.owner)); },
+  };
+  return ui;
+}
+
+module.exports = { createUi };

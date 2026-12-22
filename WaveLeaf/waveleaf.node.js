@@ -4,13 +4,16 @@ const fs = require('fs');
 const maxApi = require('max-api');
 const { inspect } = require('./engine/wav');
 const { extract, defaultOutputDir } = require('./engine/extract');
-const { overview } = require('./engine/overview');
+const { overview, scanChannels, SILENT } = require('./engine/overview');
 const { preview } = require('./engine/preview');
 const os = require('os');
 const path = require('path');
 
 let job = null;
 const WAVE_BINS = 96;
+const MAX_CHANNELS = 32; // as many as the interface lists
+let loads = 0;           // counts files loaded, so late results of an earlier one can be dropped
+let check = null;        // the running silence check: { cancelled }
 
 function bootVolumeName() {
   try {
@@ -43,7 +46,38 @@ function fail(e) {
   maxApi.outlet('wl_error', e && e.name === 'WavError' ? e.message : 'Unexpected error: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' ') : e));
 }
 
+// Waveform message for one channel: number, peak (linear), then WAVE_BINS levels from
+// 0 to 255 on a 48 dB scale.
+function sendWave(channel, peak, peaks) {
+  const levels = Array.from(peaks, (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + 48) / 48) * 255))) : 0));
+  return maxApi.outlet('wl_wave', channel, peak, ...levels);
+}
+
+// Reads quiet-looking channels in full, corrects those that do have sound, and names the
+// silent ones. Says nothing if another file has been loaded meanwhile.
+async function checkQuiet(info, channels, load) {
+  const signal = { cancelled: false };
+  check = signal;
+  const silent = [];
+  try {
+    const r = await scanChannels(info, channels, { bins: WAVE_BINS, signal });
+    if (!r) return;
+    for (const c of channels) {
+      if (load !== loads) return;
+      if (r.max[c] < SILENT) silent.push(c);
+      else await sendWave(c, r.max[c], r.peaks[c]);
+    }
+  } catch (e) {
+    silent.length = 0;
+    console.error('silence check failed', e);
+  }
+  if (load === loads) await maxApi.outlet('wl_checked', ...silent);
+}
+
 async function doInspect(file) {
+  const load = ++loads;
+  if (check) check.cancelled = true;
+  check = null;
   try {
     const info = inspect(toPosix(file));
     const f = info.format;
@@ -64,16 +98,19 @@ async function doInspect(file) {
       warnings: info.warnings,
     };
     await maxApi.outlet('wl_info', encodeURIComponent(JSON.stringify(payload)));
-    // Waveform previews follow, one message per channel: channel, peak (linear), then
-    // WAVE_BINS levels from 0 to 255 on a 48 dB scale.
+    // Waveforms follow, one message per channel, then how many channels need a closer look.
     try {
+      if (load !== loads) return;
       const o = overview(info, WAVE_BINS);
-      const count = Math.min(f.channels, 32);
-      for (let c = 0; c < count; c++) {
-        const levels = Array.from(o.peaks[c], (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + 48) / 48) * 255))) : 0));
-        await maxApi.outlet('wl_wave', c + 1, o.max[c], ...levels);
+      const quiet = [];
+      for (let c = 1; c <= Math.min(f.channels, MAX_CHANNELS); c++) {
+        if (load !== loads) return;
+        if (o.approximate && o.max[c - 1] < SILENT) quiet.push(c);
+        await sendWave(c, o.max[c - 1], o.peaks[c - 1]);
       }
-      await maxApi.outlet('wl_waves_done');
+      if (load !== loads) return;
+      await maxApi.outlet('wl_waves_done', quiet.length);
+      if (quiet.length && load === loads) checkQuiet(info, quiet, load); // carries on in the background
     } catch (e) {
       console.error('overview failed', e);
     }

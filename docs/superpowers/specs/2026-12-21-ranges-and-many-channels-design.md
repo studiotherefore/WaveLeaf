@@ -125,7 +125,7 @@ To the right of Start and Playhead, in the space the status line uses now:
 
 ### More than 32 channels
 
-- Only the first 32 channels are listed and imported. The status line says `This file has 40 channels. Only the first 32 can be imported.` **(call)**
+- Only the first 32 channels are listed and imported. The status line says `Only the first 32 channels can be imported.` (the file line already gives the count) **(call)**
 - This fixes a fault in the current device: channels above 32 are ticked but never shown, so they are imported without the user seeing them.
 
 ### Making the silence check trustworthy

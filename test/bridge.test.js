@@ -1,0 +1,100 @@
+'use strict';
+// Runs waveleaf.node.js against a stand-in for Max's max-api module.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-bridge-test-'));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const sent = [];
+const handlers = {};
+let onSend = () => {};
+const maxApi = {
+  outlet: async (...m) => { sent.push(m); onSend(m); },
+  addHandler: (name, fn) => { handlers[name] = fn; },
+};
+const load = Module._load;
+Module._load = (name, ...rest) => (name === 'max-api' ? maxApi : load(name, ...rest));
+require('../WaveLeaf/waveleaf.node.js');
+Module._load = load;
+
+// A mono-per-channel 24-bit file that is silent except for `sounds`: [channel, frame].
+function sparse(name, channels, bytes, sounds) {
+  const block = channels * 3;
+  const frames = Math.floor(bytes / block);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'latin1');
+  h.writeUInt32LE(36 + frames * block, 4);
+  h.write('WAVEfmt ', 8, 'latin1');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(48000, 24);
+  h.writeUInt32LE(48000 * block, 28);
+  h.writeUInt16LE(block, 32);
+  h.writeUInt16LE(24, 34);
+  h.write('data', 36, 'latin1');
+  h.writeUInt32LE(frames * block, 40);
+  const file = path.join(tmp, name);
+  const fd = fs.openSync(file, 'w');
+  fs.writeSync(fd, h);
+  fs.ftruncateSync(fd, 44 + frames * block);
+  for (const [channel, frame] of sounds) fs.writeSync(fd, Buffer.from([0, 0, 0x40]), 0, 3, 44 + frame * block + (channel - 1) * 3);
+  fs.closeSync(fd);
+  return file;
+}
+const named = (name) => sent.filter((m) => m[0] === name);
+const until = (name) => new Promise((resolve) => { onSend = (m) => { if (m[0] === name) resolve(m); }; });
+const BIG = 260 * 1024 * 1024;
+
+test('quiet channels of a big recording are read in full before being called silent', async () => {
+  sent.length = 0;
+  // channel 1 is heard by the sampled read; channel 2 has one sound the samples miss
+  const file = sparse('big.wav', 9, BIG, [[1, 0], [2, 50000]]);
+  const done = until('wl_checked');
+  await handlers.inspect(file);
+  assert.deepStrictEqual(named('wl_waves_done'), [['wl_waves_done', 8]]);
+  assert.deepStrictEqual(await done, ['wl_checked', 3, 4, 5, 6, 7, 8, 9]);
+  const again = named('wl_wave').slice(9);
+  assert.deepStrictEqual(again.map((m) => [m[1], m[2]]), [[2, 0.5]]);
+});
+
+test('a small recording needs no check', async () => {
+  sent.length = 0;
+  await handlers.inspect(sparse('small.wav', 2, 60000, [[1, 0]]));
+  assert.deepStrictEqual(named('wl_waves_done'), [['wl_waves_done', 0]]);
+  assert.strictEqual(named('wl_checked').length, 0);
+});
+
+test('loading another file stops the check of the first without a word', async () => {
+  sent.length = 0;
+  await handlers.inspect(path.join(tmp, 'big.wav'));
+  await handlers.inspect(path.join(tmp, 'small.wav'));
+  const count = sent.length;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(sent.length, count);
+  assert.strictEqual(named('wl_checked').length, 0);
+});
+
+test('levels of the first file do not arrive after the second is described', async () => {
+  sent.length = 0;
+  await Promise.all([handlers.inspect(path.join(tmp, 'big.wav')), handlers.inspect(path.join(tmp, 'small.wav'))]);
+  const second = sent.lastIndexOf(named('wl_info')[1]);
+  assert.strictEqual(sent.slice(second).filter((m) => m[0] === 'wl_wave').length, 2);
+  assert.strictEqual(named('wl_waves_done').length, 1);
+});
+
+test('a check that cannot read the file ends without naming channels', async () => {
+  sent.length = 0;
+  const file = path.join(tmp, 'big.wav');
+  const done = until('wl_checked');
+  // the file goes away once the sampled read is over
+  const previous = onSend;
+  onSend = (m) => { if (m[0] === 'wl_waves_done') fs.unlinkSync(file); previous(m); };
+  await handlers.inspect(file);
+  assert.deepStrictEqual(await done, ['wl_checked']);
+});

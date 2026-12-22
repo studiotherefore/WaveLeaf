@@ -4,6 +4,7 @@
 autowatch = 1;
 inlets = 1;
 outlets = 3;
+include('waveleaf.logic.js'); // times, ranges and rows: everything that needs no Max calls
 
 mgraphics.init();
 mgraphics.relative_coords = 0;
@@ -13,10 +14,15 @@ var FONT = 'Ableton Sans Medium';
 var FONT_SIZE = 9.5;
 var LEFT = 104;      // width of the file column (drop zone and Browse)
 var PAD = 8;
-var ROWS = 8;
 var ROW_H = 13;
 var GRID_Y = 31;
-var MAX_CH = 32;
+var WAVE_X = 306;
+var WAVE_W = 290;
+var LEVEL_RIGHT = 646;
+var BAR_X = 651;     // scrollbar
+var BAR_W = 4;
+var MAX_CH = 32;     // channels listed and imported
+var WHEEL_POINTS = 512; // jsui reports wheel travel in points, divided by this
 var SILENT = 0.0001; // -80 dBFS
 
 // Colours. Everything except the green used for audio is read from Live's theme each
@@ -79,7 +85,13 @@ var st = {
   pairs: {},      // pairs[left] = right
   names: {},      // names[channel] = custom name typed by the user
   waves: {},      // waves[channel] = { peak: linear, levels: [0..255] }
-  touched: false, // the user has changed the selection themselves
+  touched: {},    // touched[channel] = true once the user has ticked or unticked it
+  silent: {},     // silent[channel] = true once the whole recording is known to be silent there
+  checking: 0,    // quiet channels still being read in full
+  showSilent: false,
+  top: 0,         // first visible row
+  wheel: 0,       // wheel travel not yet used, in rows
+  drag: null,     // { dy } while the scrollbar is being dragged
   editing: 0,     // channel whose name is being edited, or 0
   atCursor: false,
   phase: 'idle',  // idle | extracting | importing
@@ -114,16 +126,22 @@ function wl_info(text) {
   st.pairs = {};
   st.names = {};
   st.waves = {};
-  st.touched = false;
+  st.touched = {};
+  st.silent = {};
+  st.checking = 0;
+  st.showSilent = false;
+  st.top = 0;
+  st.wheel = 0;
+  st.drag = null;
   endEdit();
   stopPreview();
   var i;
-  for (i = 0; i < info.channels.length; i++) st.sel.push(true);
+  for (i = 0; i < channelCount(); i++) st.sel.push(true);
   for (i = 0; i < info.pairs.length; i++) {
-    if (info.pairs[i] && info.pairs[i].left) st.pairs[info.pairs[i].left] = info.pairs[i].right;
+    if (info.pairs[i] && info.pairs[i].left && info.pairs[i].right <= channelCount()) st.pairs[info.pairs[i].left] = info.pairs[i].right;
   }
   st.phase = 'idle';
-  if (info.channelCount > MAX_CH) setStatus('This file has ' + info.channelCount + ' channels; only the first ' + MAX_CH + ' are shown.', 'bad');
+  if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' channels can be imported.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
   else setStatus(HINT, 'dim');
 }
@@ -135,19 +153,36 @@ function wl_wave() {
   mgraphics.redraw();
 }
 
-function wl_waves_done() {
-  if (!st.info || st.touched) return;
-  // Untick channels that carry no signal, unless that would untick everything.
-  var silent = [];
-  var i;
-  for (i = 0; i < st.info.channels.length; i++) {
-    var w = st.waves[i + 1];
-    if (w && w.peak < SILENT) silent.push(i);
+// wl_waves_done <n>: every channel's levels are here. n quiet channels are still being
+// read in full; until wl_checked arrives they may turn out to have sound.
+function wl_waves_done(n) {
+  if (!st.info) return;
+  st.checking = n || 0;
+  if (st.checking) {
+    mgraphics.redraw();
+    return;
   }
-  if (!silent.length || silent.length === st.info.channels.length) return;
-  for (i = 0; i < silent.length; i++) st.sel[silent[i]] = false;
-  if (st.statusKind !== 'bad') setStatus(silent.length + (silent.length === 1 ? ' silent channel' : ' silent channels') + ' unticked.', 'dim');
-  else mgraphics.redraw();
+  var quiet = [];
+  for (var ch = 1; ch <= channelCount(); ch++) if (st.waves[ch] && st.waves[ch].peak < SILENT) quiet.push(ch);
+  settleSilent(quiet);
+}
+
+// wl_checked <channel> ...: the check is over, and these channels are silent throughout.
+function wl_checked() {
+  if (!st.info) return;
+  st.checking = 0;
+  settleSilent(arrayfromargs(arguments));
+}
+
+function settleSilent(channels) {
+  var i;
+  for (i = 0; i < channels.length; i++) st.silent[channels[i]] = true;
+  var off = toUntick(channelList(), st.touched);
+  for (i = 0; i < off.length; i++) st.sel[off[i] - 1] = false;
+  if (off.length && channelCount() <= VISIBLE_ROWS && st.statusKind !== 'bad') {
+    setStatus(off.length + (off.length === 1 ? ' silent channel' : ' silent channels') + ' unticked.', 'dim');
+  }
+  rowsChanged();
 }
 
 function wl_error() {
@@ -191,14 +226,19 @@ function partnerOf(ch) {
   return 0;
 }
 
+function channelCount() {
+  return st.info ? Math.min(st.info.channels.length, MAX_CH) : 0;
+}
+
+// The channel list as waveleaf.logic.js takes it.
+function channelList() {
+  return { count: channelCount(), pairs: st.pairs, sel: st.sel, silent: st.silent, showSilent: st.showSilent };
+}
+
+// Tracks an import would make.
 function selectedCount() {
-  var n = 0;
-  if (!st.info) return 0;
-  for (var i = 0; i < st.info.channels.length; i++) {
-    if (partnerOf(i + 1)) continue;
-    if (st.sel[i]) n++;
-  }
-  return n;
+  var plan = importPlan(channelList());
+  return plan.channels.length - plan.pairs.length;
 }
 
 function formatDuration(s) {
@@ -224,37 +264,40 @@ function size() {
   return [box.rect[2] - box.rect[0], box.rect[3] - box.rect[1]];
 }
 
-// Channels shown as rows: every channel except the right half of a stereo pair.
+// The channels with a row in the list. Only VISIBLE_ROWS of them, from st.top, are on screen.
 function displayRows() {
-  var out = [];
-  var n = Math.min(st.info.channels.length, MAX_CH);
-  for (var ch = 1; ch <= n; ch++) if (!partnerOf(ch)) out.push(ch);
-  return out;
+  return buildRows(channelList()).rows;
 }
 
+// Where a channel is on screen (0 to VISIBLE_ROWS - 1), or -1.
 function slotOf(ch) {
   var rows = displayRows();
-  for (var i = 0; i < rows.length; i++) if (rows[i] === ch) return i;
-  return 0;
+  for (var i = st.top; i < rows.length && i < st.top + VISIBLE_ROWS; i++) if (rows[i] === ch) return i - st.top;
+  return -1;
 }
 
-// Geometry of the row in slot i. One, two or four columns depending on channel count.
-function cell(i) {
-  var W = size()[0];
-  var n = Math.min(st.info.channels.length, MAX_CH);
-  var cols = n <= ROWS ? 1 : (n <= ROWS * 2 ? 2 : 4);
-  var cw = (W - LEFT - PAD) / cols;
-  var x = LEFT + Math.floor(i / ROWS) * cw;
-  var y = GRID_Y + (i % ROWS) * ROW_H;
-  var nameW = cols === 1 ? 132 : (cols === 2 ? 84 : 46);
-  var dbW = cols === 1 ? 46 : 0;
-  var nameX = x + (cols === 4 ? 52 : 62);
-  var waveX = nameX + nameW + 8;
-  var right = x + cw - 6;
+// Positions within the row drawn in a slot.
+function cell(slot) {
   return {
-    cols: cols, x: x, y: y, w: cw, iconX: x + 4, boxX: x + 23, numRight: nameX - 8,
-    nameX: nameX, nameW: nameW, waveX: waveX, waveW: right - dbW - (dbW ? 6 : 0) - waveX, dbRight: right, dbW: dbW
+    y: GRID_Y + slot * ROW_H, iconX: LEFT + 4, boxX: LEFT + 23, numRight: LEFT + 54, nameX: LEFT + 62, nameW: 132,
+    waveX: WAVE_X, waveW: WAVE_W, dbRight: LEVEL_RIGHT
   };
+}
+
+// Rows were added or removed: keep the scroll position and the name editor in step.
+function rowsChanged() {
+  st.top = clampScroll(st.top, displayRows().length);
+  placeEditor();
+  mgraphics.redraw();
+}
+
+// Moves the list so that this row is the first on screen.
+function scrollTo(row) {
+  row = clampScroll(row, displayRows().length);
+  if (row === st.top) return;
+  commitEdit();
+  st.top = row;
+  mgraphics.redraw();
 }
 
 // ---------- renaming (a textedit box moved over the clicked row) ----------
@@ -268,14 +311,26 @@ function beginEdit(ch) {
   commitEdit();
   var tb = nameBox();
   if (!tb) return;
-  var g = cell(slotOf(ch));
-  var origin = box.getboxattr('presentation_rect');
   st.editing = ch;
-  tb.setboxattr('presentation_rect', origin[0] + g.nameX - 3, origin[1] + g.y - 2, g.nameW + 6, 16);
+  placeEditor();
   tb.message.apply(tb, ['set'].concat(displayName(ch).split(' ')));
   tb.setboxattr('hidden', 0);
   tb.message('select');
   setStatus('Type a name and press Return.', 'dim');
+}
+
+// Puts the editor over its channel's row, or closes it if that row is no longer on screen.
+function placeEditor() {
+  var tb = nameBox();
+  if (!st.editing || !tb) return;
+  var slot = slotOf(st.editing);
+  if (slot < 0) {
+    commitEdit();
+    return;
+  }
+  var g = cell(slot);
+  var origin = box.getboxattr('presentation_rect');
+  tb.setboxattr('presentation_rect', origin[0] + g.nameX - 3, origin[1] + g.y - 2, g.nameW + 6, 16);
 }
 
 function commitEdit() {
@@ -376,35 +431,49 @@ function browse() {
   outlet(1, 'bang');
 }
 
+// Ticks or unticks a row by hand; the silence check leaves it alone from then on.
+function setRow(ch, on) {
+  st.sel[ch - 1] = on;
+  st.touched[ch] = true;
+  if (st.pairs[ch]) {
+    st.sel[st.pairs[ch] - 1] = on;
+    st.touched[st.pairs[ch]] = true;
+  }
+}
+
 function toggleChannel(ch) {
   if (st.phase !== 'idle') return;
-  st.touched = true;
-  st.sel[ch - 1] = !st.sel[ch - 1];
-  mgraphics.redraw();
+  setRow(ch, !st.sel[ch - 1]);
+  rowsChanged();
 }
 
 function togglePair(ch) {
-  if (st.phase !== 'idle' || !st.info) return;
+  if (st.phase !== 'idle' || !st.info || !canPair(ch, channelList())) return;
   commitEdit();
   stopPreview();
-  st.touched = true;
   if (st.pairs[ch]) {
+    setRow(ch, st.sel[ch - 1]);
     delete st.pairs[ch];
   } else {
-    var next = ch + 1;
-    if (next > st.info.channels.length || partnerOf(ch) || st.pairs[next]) return;
-    st.pairs[ch] = next;
-    st.sel[next - 1] = st.sel[ch - 1];
+    st.pairs[ch] = ch + 1;
+    setRow(ch, st.sel[ch - 1]);
   }
   delete st.names[ch];
-  mgraphics.redraw();
+  rowsChanged();
 }
 
+// Changes the channels in the list. Hidden ones are left alone.
 function selectAll(on) {
   if (st.phase !== 'idle' || !st.info) return;
-  st.touched = true;
-  for (var i = 0; i < st.sel.length; i++) st.sel[i] = on;
-  mgraphics.redraw();
+  var rows = displayRows();
+  for (var i = 0; i < rows.length; i++) setRow(rows[i], on);
+  rowsChanged();
+}
+
+function toggleSilent() {
+  if (!st.info) return;
+  st.showSilent = !st.showSilent;
+  rowsChanged();
 }
 
 function setPosition(atCursor) {
@@ -425,17 +494,12 @@ function startExtract() {
     setStatus('Tick at least one channel.', 'bad');
     return;
   }
-  var plan = { path: st.info.path, channels: [], pairs: [], names: {} };
-  for (var i = 0; i < st.info.channels.length; i++) {
-    var ch = i + 1;
-    if (partnerOf(ch)) continue;
-    if (!st.sel[i]) continue;
-    plan.channels.push(ch);
+  var plan = importPlan(channelList());
+  plan.path = st.info.path;
+  plan.names = {};
+  for (var i = 0; i < plan.channels.length; i++) {
+    var ch = plan.channels[i];
     if (st.names[ch]) plan.names[ch] = st.names[ch];
-    if (st.pairs[ch]) {
-      plan.channels.push(st.pairs[ch]);
-      plan.pairs.push({ left: ch, right: st.pairs[ch] });
-    }
   }
   st.phase = 'extracting';
   st.progress = 0;
@@ -693,17 +757,6 @@ function waveform(ch, x, y, w, h, on, hl) {
     g.fill();
     return;
   }
-  if (w < 30) {
-    // too narrow for a waveform: a small level bar
-    var level = wv.peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log(wv.peak) / Math.LN10 + 60) / 60)) : 0;
-    color(C.faint, 0.6);
-    g.rectangle(x, mid - 1.5, w, 3);
-    g.fill();
-    color(on ? C.wave : C.waveOff);
-    g.rectangle(x, mid - 1.5, w * level, 3);
-    g.fill();
-    return;
-  }
   var n = wv.levels.length;
   var bw = w / n;
   // one pass per colour: 0 = normal, 1 = outside the stretch, 2 = already played
@@ -725,11 +778,15 @@ function waveform(ch, x, y, w, h, on, hl) {
   }
 }
 
+// The level shown for a row: the louder side of a pair. 'silent' once the whole recording
+// has been read, 'quiet' while only samples of it have.
 function peakText(ch) {
+  var right = st.pairs[ch];
   var wv = st.waves[ch];
-  if (!wv) return '';
-  if (wv.peak < SILENT) return 'silent';
-  return (20 * Math.log(wv.peak) / Math.LN10).toFixed(1) + ' dB';
+  if (!wv || (right && !st.waves[right])) return '';
+  var peak = right ? Math.max(wv.peak, st.waves[right].peak) : wv.peak;
+  if (peak < SILENT) return rowSilent(ch, channelList()) ? 'silent' : 'quiet';
+  return (20 * Math.log(peak) / Math.LN10).toFixed(1) + ' dB';
 }
 
 function drawFileColumn(H, idle) {
@@ -763,19 +820,76 @@ function modeIcon(x, y, stereo, c) {
   }
 }
 
-function pairPeakText(ch) {
-  var a = st.waves[ch];
-  var b = st.waves[st.pairs[ch]];
-  if (!a || !b) return '';
-  var peak = Math.max(a.peak, b.peak);
-  if (peak < SILENT) return 'silent';
-  return (20 * Math.log(peak) / Math.LN10).toFixed(1) + ' dB';
+// The scrollbar's thumb: { y, h }, or null when every row fits.
+function thumb(rowCount) {
+  if (rowCount <= VISIBLE_ROWS) return null;
+  var track = VISIBLE_ROWS * ROW_H;
+  var h = Math.max(16, track * VISIBLE_ROWS / rowCount);
+  return { y: GRID_Y + (track - h) * st.top / (rowCount - VISIBLE_ROWS), h: h };
+}
+
+function drawScrollbar(rowCount) {
+  var t = thumb(rowCount);
+  if (!t) return;
+  var hot = hit('scroll', BAR_X - 3, GRID_Y, BAR_W + 6, VISIBLE_ROWS * ROW_H, startScroll) || st.drag;
+  color(C.faint, 0.35);
+  mgraphics.rectangle_rounded(BAR_X, GRID_Y, BAR_W, VISIBLE_ROWS * ROW_H, BAR_W, BAR_W);
+  mgraphics.fill();
+  color(hot ? C.text : C.dim);
+  mgraphics.rectangle_rounded(BAR_X, t.y, BAR_W, t.h, BAR_W, BAR_W);
+  mgraphics.fill();
+}
+
+// Pressing beside the thumb brings its middle to the pointer.
+function startScroll(x, y) {
+  var t = thumb(displayRows().length);
+  st.drag = { dy: y >= t.y && y < t.y + t.h ? y - t.y : t.h / 2 };
+  dragScroll(y);
+}
+
+function dragScroll(y) {
+  var count = displayRows().length;
+  var t = thumb(count);
+  if (!t) return;
+  scrollTo(Math.round((y - st.drag.dy - GRID_Y) / (VISIBLE_ROWS * ROW_H - t.h) * (count - VISIBLE_ROWS)));
+}
+
+// What the file line says about silent channels, or ''.
+function silentText() {
+  if (st.checking) return 'Checking ' + st.checking + (st.checking === 1 ? ' quiet channel' : ' quiet channels');
+  var n = buildRows(channelList()).hideable;
+  if (!n) return '';
+  return st.showSilent ? 'Hide ' + n + ' silent' : n + ' silent hidden';
+}
+
+// File name, what is known about silent channels, and the recording's details.
+function drawFileLine(info, x, right) {
+  var g = mgraphics;
+  var parts = [info.channelCount + ' ch', info.bits + '-bit' + (info.isFloat ? ' float' : ''), (info.sampleRate / 1000) + ' kHz', formatDuration(info.duration)];
+  if (info.recorder) parts.push(info.recorder);
+  if (info.scene || info.take) parts.push('Sc ' + (info.scene || '-') + ' Tk ' + (info.take || '-'));
+  var head = parts.join('   ');
+  labelRight(head, right, 19, C.dim);
+  var note = silentText();
+  var noteW = note ? g.text_measure(note)[0] : 0;
+  var name = fit(info.fileName, right - x - g.text_measure(head)[0] - 12 - (note ? noteW + 12 : 0));
+  label(name, x, 19, C.text);
+  if (!note) return;
+  var nx = x + g.text_measure(name)[0] + 12;
+  var hot = !st.checking && hit('silent', nx - 4, 8, noteW + 8, 16, toggleSilent);
+  label(note, nx, 19, hot ? C.text : C.dim);
+  if (st.checking) return;
+  color(hot ? C.dim : C.faint);
+  g.rectangle(nx, 21, noteW, 1);
+  g.fill();
 }
 
 function drawRows(info, idle) {
   var g = mgraphics;
   var rows = displayRows();
-  for (var i = 0; i < rows.length; i++) {
+  var list = channelList();
+  st.top = clampScroll(st.top, rows.length);
+  for (var i = 0; i < Math.min(VISIBLE_ROWS, rows.length); i++) {
     (function (chan, c) {
       var paired = !!st.pairs[chan];
       var on = st.sel[chan - 1];
@@ -783,10 +897,9 @@ function drawRows(info, idle) {
       var base = c.y + 10;
 
       // mono / stereo toggle
-      var next = chan + 1;
-      var canPair = paired || (next <= info.channels.length && !st.pairs[next]);
-      if (idle && canPair) hit(id + 'mode', c.iconX - 2, c.y, 19, ROW_H, function () { togglePair(chan); });
-      modeIcon(c.iconX, c.y, paired, paired ? C.accent : (canPair ? C.dim : C.faint));
+      var ring = canPair(chan, list);
+      if (idle && ring) hit(id + 'mode', c.iconX - 2, c.y, 19, ROW_H, function () { togglePair(chan); });
+      modeIcon(c.iconX, c.y, paired, paired ? C.accent : (ring ? C.dim : C.faint));
 
       if (idle) hit(id + 'box', c.boxX - 3, c.y, c.nameX - c.boxX - 2, ROW_H, function () { toggleChannel(chan); });
       checkbox(c.boxX, c.y + 1.5, on);
@@ -808,9 +921,9 @@ function drawRows(info, idle) {
       } else {
         waveform(chan, c.waveX, c.y + 1.5, c.waveW, ROW_H - 3, on, hl);
       }
-      if (c.dbW) labelRight(paired ? pairPeakText(chan) : peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
+      labelRight(peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
       // click the waveform to listen from that point; click again to stop
-      var waveHot = idle && c.waveW >= 30 && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { previewAt(chan, (mx - c.waveX) / c.waveW); });
+      var waveHot = idle && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { previewAt(chan, (mx - c.waveX) / c.waveW); });
       if (playing) {
         color([1, 1, 1, 1]);
         g.rectangle(Math.min(c.waveX + c.waveW - 1.5, c.waveX + c.waveW * hl.at), c.y, 1.5, ROW_H);
@@ -820,8 +933,9 @@ function drawRows(info, idle) {
         g.rectangle(Math.max(c.waveX, Math.min(c.waveX + c.waveW - 1, st.hoverX)), c.y, 1, ROW_H);
         g.fill();
       }
-    })(rows[i], cell(i));
+    })(rows[st.top + i], cell(i));
   }
+  drawScrollbar(rows.length);
 }
 
 function paint() {
@@ -850,20 +964,14 @@ function paint() {
   g.rectangle_rounded(px, top, pw, by - 6 - top, 3, 3);
   g.fill();
   if (info) {
-    var parts = [info.channelCount + ' ch', info.bits + '-bit' + (info.isFloat ? ' float' : ''), (info.sampleRate / 1000) + ' kHz', formatDuration(info.duration)];
-    if (info.recorder) parts.push(info.recorder);
-    if (info.scene || info.take) parts.push('Sc ' + (info.scene || '-') + ' Tk ' + (info.take || '-'));
-    var head = parts.join('   ');
-    var hw = g.text_measure(head)[0];
-    label(info.fileName, px + 8, 19, C.text, pw - hw - 28);
-    labelRight(head, px + pw - 8, 19, C.dim);
+    drawFileLine(info, px + 8, px + pw - 8);
     drawRows(info, idle);
   } else {
     label('WaveLeaf', px + 8, 19, C.text);
     label('Multichannel WAV importer', px + 16 + g.text_measure('WaveLeaf')[0], 19, C.dim);
     var msg = st.ready ? 'Drop a recording on the left, or click Browse.' : st.status;
     var sub = st.ready ? 'Each channel becomes its own track, aligned and unwarped.' : '';
-    var my = GRID_Y + (ROWS * ROW_H) / 2;
+    var my = GRID_Y + (VISIBLE_ROWS * ROW_H) / 2;
     label(msg, px + (pw - g.text_measure(msg)[0]) / 2, my - 2, st.ready ? C.text : C.dim);
     label(sub, px + (pw - g.text_measure(sub)[0]) / 2, my + 12, C.dim);
   }
@@ -909,6 +1017,8 @@ function infoFor(id) {
   if (id === 'browse') return 'Choose a multichannel WAV file to import.';
   if (id === 'all') return 'Tick every channel.';
   if (id === 'none') return 'Untick every channel.';
+  if (id === 'silent') return st.showSilent ? 'Hide the channels that are silent throughout the recording.' : 'Show the channels that are silent throughout the recording.';
+  if (id === 'scroll') return 'Drag to see more channels, or use the mouse wheel.';
   if (id === 'posStart') return 'Place the imported clips at the start of the Arrangement.';
   if (id === 'posCursor') return 'Place the imported clips at the Arrangement playhead.';
   if (id === 'import') return 'Split the ticked channels into audio files and add each as a new track, aligned, with Warp off.';
@@ -940,15 +1050,38 @@ function onclick(x, y) {
   if (h) h.fn(x, y);
 }
 
+// Max calls this while the button is down, and once more with button 0 for the release.
+function ondrag(x, y, down) {
+  if (!st.drag) return;
+  if (down) {
+    dragScroll(y);
+    return;
+  }
+  st.drag = null;
+  mgraphics.redraw();
+}
+
+function onwheel(x, y, dx, dy) {
+  if (!st.info || x < LEFT || st.drag) return;
+  var last = displayRows().length;
+  st.wheel -= dy * WHEEL_POINTS / ROW_H;
+  var whole = st.wheel > 0 ? Math.floor(st.wheel) : Math.ceil(st.wheel);
+  var want = st.top + whole;
+  st.wheel -= whole;
+  if (clampScroll(want, last) !== want) st.wheel = 0; // at an end: don't store travel
+  scrollTo(want);
+}
+
 function onidle(x, y) {
   var h = hitAt(x, y);
   var id = h ? h.id : '';
   var overWave = id.indexOf(':wave') > 0;
+  var lights = id === 'silent' || id === 'scroll' || st.hover === 'silent' || st.hover === 'scroll';
   if (id !== st.hover) showInfo(id);
   if (id !== st.hover || (overWave && x !== st.hoverX)) {
     st.hover = id;
     st.hoverX = x;
-    if (overWave || st.hoverWasWave) mgraphics.redraw();
+    if (overWave || lights || st.hoverWasWave) mgraphics.redraw();
     st.hoverWasWave = overWave;
   }
 }
