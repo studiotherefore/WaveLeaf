@@ -107,6 +107,7 @@ var st = {
   hover: '',
   hoverX: 0,
   play: null,     // while listening: { ch, start, end, at: seconds in the recording, bound: stops at the range's end,
+                  //   from: where the player was last sent to,
                   //   temp: from a temporary file, waiting: for that file, heard, t0, seen: clock }
   last: 0,        // last channel listened to
   routes: [],     // channel matrix connections in use: [input, output]
@@ -199,7 +200,7 @@ function settleSilent(channels) {
   for (i = 0; i < channels.length; i++) st.silent[channels[i]] = true;
   var off = toUntick(channelList(), st.touched);
   for (i = 0; i < off.length; i++) st.sel[off[i] - 1] = false;
-  if (off.length && channelCount() <= VISIBLE_ROWS && st.statusKind !== 'bad') {
+  if (off.length && channelCount() <= VISIBLE_ROWS && st.phase === 'idle' && st.statusKind === 'dim') {
     setStatus(off.length + (off.length === 1 ? ' silent channel' : ' silent channels') + ' unticked.', 'dim');
   }
   rowsChanged();
@@ -471,8 +472,9 @@ function channelToPlay() {
 }
 
 function startPlay(ch, span) {
+  if (st.play && st.temp) outlet(2, 0); // the next temporary file takes a moment to arrive
   st.last = ch;
-  st.play = { ch: ch, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
+  st.play = { ch: ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
   if (st.temp) {
     askForPreview();
   } else {
@@ -507,6 +509,7 @@ function rangeChanged() {
     return;
   }
   p.end = end;
+  p.from = p.at;
   p.t0 = p.seen = clock();
   if (p.temp) {
     // the temporary file holds the old stretch: ask for another
@@ -547,6 +550,7 @@ function wl_playpos(ms) {
   if (!p || p.waiting) return;
   var at = ms / 1000 + (p.temp ? p.start : 0);
   if (at <= p.start || at > p.end) return;
+  if (at > p.from + (clock() - p.t0) / 1000 + 0.5) return; // still from what was playing before
   p.at = at;
   p.heard = true;
   p.seen = clock();
@@ -561,7 +565,10 @@ function playTick() {
     if (now - p.seen >= NO_MOVE_MS) stopPreview();
   } else if (now - p.t0 >= NO_START_MS) {
     if (p.temp) {
+      // nothing moves at all, so the recording was not to blame
       stopPreview();
+      st.temp = st.opened = false;
+      setStatus('No sound from Live. Is audio on?', 'bad');
       return;
     }
     // this recording does not play directly: use temporary files for it from now on
@@ -589,7 +596,10 @@ function endPlay() {
 
 // from the player: playback reached its end, or was stopped
 function wl_playdone() {
-  if (!st.play || st.play.waiting || clock() - st.play.t0 < 150) return; // the end of the previous one
+  var p = st.play;
+  if (!p || p.waiting) return;
+  var nearEnd = p.heard && p.end - p.at < 0.1;
+  if (clock() - p.t0 < 150 && !nearEnd) return; // the end of the previous one
   endPlay();
 }
 
@@ -845,6 +855,7 @@ function stepVerify() {
   job = null;
   stepTask = null;
   st.phase = 'idle';
+  outlet(0, 'finished');
   if (problems.length) setStatus(good + ' of ' + total + ' imported. ' + problems[0] + (problems.length > 1 ? ' (+' + (problems.length - 1) + ' more)' : ''), 'bad');
   else setStatus('Imported ' + total + (total === 1 ? ' track' : ' tracks') + ', aligned, Warp off.', 'ok');
 }
@@ -852,6 +863,7 @@ function stepVerify() {
 function importFailed(message) {
   cancelSteps();
   st.phase = 'idle';
+  outlet(0, 'finished');
   setStatus(message, 'bad');
 }
 
@@ -1420,6 +1432,11 @@ function wl_autotest(mode) {
   }
   if (mode === 'preview') {
     playFrom(3, st.info.duration * 0.4);
+    return;
+  }
+  if (mode === 'range' || mode === 'rangepreview') st.range = makeRange(18, 47, st.info.duration);
+  if (mode === 'rangepreview') {
+    playRange();
     return;
   }
   if (mode === 'paired') {

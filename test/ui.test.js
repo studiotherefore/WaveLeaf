@@ -221,7 +221,7 @@ test('the playhead follows the player, and only within what is playing', () => {
   press(ui, 3, 30);
   ui.send('wl_playpos', 0);
   eq(ui.ctx.st.play.at, 30);
-  ui.send('wl_playpos', 42000);
+  ui.reach(42);
   eq(ui.ctx.st.play.at, 42);
   ui.send('wl_playpos', 12000);
   eq(ui.ctx.st.play.at, 42);
@@ -242,7 +242,7 @@ test('an end signal straight after a new play belongs to the one before', () => 
 test('a play whose end signal was missed still ends', () => {
   const ui = ready(6, []);
   press(ui, 3, 74);
-  ui.send('wl_playpos', 74500);
+  ui.reach(74.5);
   ui.wait(1300);
   eq(ui.ctx.st.play, null);
 });
@@ -305,7 +305,7 @@ test('a file that does not move in the player is played from a temporary file in
   ui.send('wl_preview', 3, 30, 30, '/tmp/p', '1.wav');
   assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, 0, 10], ['matrix', 2, 1, 0, 10], ['matrix', 0, 0, ON, 10], ['matrix', 1, 1, ON, 10], ['snap', 1], ['open', '/tmp/p 1.wav'], ['seek', 0, 30000]]);
   assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
-  ui.send('wl_playpos', 5000);
+  ui.reach(35);
   eq(ui.ctx.st.play.at, 35);
   press(ui, 4, 70); // the file stays in this mode
   assert.deepStrictEqual(ui.toNode('preview').pop(), [4, 0, 70, 75]);
@@ -418,7 +418,7 @@ test('playing keeps to the range from inside it, and to the recording from outsi
 test('moving the end while listening carries on to the new end, or stops', () => {
   const ui = ranged();
   press(ui, 3, 20);
-  ui.send('wl_playpos', 30000);
+  ui.reach(30);
   ui.player();
   sweep(ui, 47, 40);
   assert.deepStrictEqual(ui.player(), [['seek', 30000, 40000]]);
@@ -430,7 +430,7 @@ test('moving the end while listening carries on to the new end, or stops', () =>
 test('clearing the range while listening carries on to the end of the recording', () => {
   const ui = ranged();
   press(ui, 3, 20);
-  ui.send('wl_playpos', 30000);
+  ui.reach(30);
   ui.player();
   ui.clickOn('clear');
   assert.deepStrictEqual(ui.player(), [['seek', 30000, 75000]]);
@@ -439,7 +439,7 @@ test('clearing the range while listening carries on to the end of the recording'
 test('a range that does not touch what is playing leaves it alone', () => {
   const ui = ready(6, []);
   press(ui, 3, 60);
-  ui.send('wl_playpos', 61000);
+  ui.reach(61);
   ui.player();
   sweep(ui, 10, 20);
   eq(ui.player().length, 0);
@@ -519,4 +519,105 @@ test('while splitting, dragging and typing times do nothing', () => {
   assert.deepStrictEqual(rangeOf(ui), RANGE);
   eq(ui.hit('timeStart'), null);
   eq(ui.hit('clear'), null);
+});
+
+test('self-test modes choose a range, then import it or play it', () => {
+  let ui = ready(6, []);
+  ui.send('wl_autotest', 'range');
+  assert.deepStrictEqual(JSON.parse(decodeURIComponent(ui.toNode('extract')[0][0])).range, RANGE);
+  ui = ready(6, []);
+  ui.send('wl_autotest', 'rangepreview');
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 18000, 47000]]);
+  eq(ui.toNode('extract').length, 0);
+});
+
+// ---------- found in review ----------
+
+test('a new file starts with nothing left over from the last', () => {
+  const ui = ranged();
+  type(ui, 'row2:name', 'Boom Left');
+  ui.clickOn('row1:box');
+  press(ui, 3, 20);
+  ui.ctx.st.temp = true;
+  ui.clickOn('row4:name');
+  ui.sent.length = 0;
+  load(ui, 6, [1]);
+  eq(ui.editor.hidden, 1);
+  eq(ui.ctx.st.temp, false);
+  eq(ui.ctx.st.last, 0);
+  assert.ok(shows(ui, 'Mic 2') && !shows(ui, 'Boom Left'));
+  assert.deepStrictEqual(ticked(ui), span(2, 6)); // channel 1 was touched in the last file, not in this one
+  const m = ui.player();
+  const order = [0, 'open'].map((name) => m.findIndex((x) => x[0] === name));
+  assert.ok(order[0] >= 0 && order[0] < order[1]);
+  assert.ok(m.some((x) => x[0] === 'matrix' && x[1] === 'clear'));
+  assert.ok(m.some((x) => x[0] === 'snap' && x[1] === 0));
+});
+
+test('positions beyond the end, or sooner than playback could get there, are ignored', () => {
+  const ui = ranged();
+  press(ui, 3, 20);
+  ui.send('wl_playpos', 40000); // left over from what was playing before
+  eq(ui.ctx.st.play.at, 20);
+  eq(ui.ctx.st.play.heard, false);
+  ui.reach(46);
+  ui.reach(47.5);
+  eq(ui.ctx.st.play.at, 46);
+});
+
+test('when nothing moves, not even a temporary file, the next click tries the recording again', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.wait(600);
+  ui.send('wl_preview', 3, 30, 30, '/tmp/p.wav');
+  ui.wait(600);
+  eq(ui.ctx.st.play, null);
+  assert.ok(shows(ui, 'No sound from Live. Is audio on?'));
+  ui.player();
+  press(ui, 3, 30);
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 30000, 75000]]);
+});
+
+test('with temporary files, the channel before stops at once', () => {
+  const ui = ready(6, []);
+  ui.ctx.st.temp = true;
+  press(ui, 3, 30);
+  ui.send('wl_preview', 3, 30, 30, '/tmp/p.wav');
+  ui.reach(31);
+  ui.player();
+  press(ui, 4, 30);
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 0), [[0]]);
+  ui.wait(200);
+  ui.send('wl_playdone'); // from that stop
+  ui.send('wl_playpos', 500);
+  assert.ok(ui.ctx.st.play);
+  eq(ui.ctx.st.play.heard, false);
+  ui.send('wl_preview', 3, 30, 30, '/tmp/late.wav'); // asked for before the switch
+  ui.send('wl_preview', 4, 50, 25, '/tmp/other.wav');
+  eq(ui.player().filter((m) => m[0] === 'open').length, 0);
+});
+
+test('a very short play ends with its own end signal', () => {
+  const ui = ready(6, []);
+  ui.ctx.st.range = { start: 18, end: 18.1 };
+  ui.clickOn('play');
+  ui.reach(18.08);
+  ui.wait(40);
+  ui.send('wl_playdone');
+  eq(ui.ctx.st.play, null);
+});
+
+test('a check that ends during an import leaves the import status alone', () => {
+  const ui = loaded(6, [5, 6], { checking: 2 });
+  ui.clickOn('import');
+  ui.send('wl_checked', 5, 6);
+  eq(ui.ctx.st.status, 'Splitting audio');
+});
+
+test('the bridge is told when an import is over', () => {
+  const ui = ready(6, []);
+  ui.clickOn('import');
+  eq(ui.toNode('finished').length, 0);
+  ui.send('importFailed', 'Live refused.');
+  eq(ui.toNode('finished').length, 1);
 });

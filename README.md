@@ -18,12 +18,15 @@ The device takes its colours from Live's theme, so it follows whichever theme yo
 
 1. Drag `WaveLeaf.amxd` onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
-3. Click a channel's waveform to hear it from that point through the track the device is on; click it again to stop. Previews run for up to 30 seconds, and a stereo pair plays in stereo.
-4. Each channel shows a small waveform and its peak level; channels with no signal are unticked for you. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
-5. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
-6. Choose **Start** or **Playhead** for where the clips go, then **Import**.
+3. Click a channel's waveform to hear it from that point through the track the device is on; click it again to stop. It plays straight from the recording, for as long as you like, and a stereo pair plays in stereo. The ▶ button plays the last channel you listened to.
+4. To import only part of the recording, drag across any waveform. The range covers every channel. Drag its edges to change it, click its start or end time in the bottom row to type one (`47`, `1:02.5` or `1:02:18`), or click **Clear** to go back to the whole recording. With a range set, ▶ and clicks inside it play up to its end.
+5. Each channel shows a small waveform and its peak level; channels that are silent throughout are unticked for you. With more than 8 channels they are also hidden: click **20 silent hidden** beside the file name to see them, and scroll the list with the mouse wheel or the bar at its right. In a large recording WaveLeaf first reads the quiet channels in full, and says so, before calling any of them silent. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
+6. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
+7. Choose **Start** or **Playhead** for where the clips go, then **Import**.
 
 WaveLeaf writes one WAV per track into a folder named `<recording> (WaveLeaf)` beside the source file, appends new audio tracks to the Set, places each clip, turns Warp off, and then checks every clip's start, length and Warp state. The status line reports the result. Use Live's *Collect All and Save* to pull the files into your project.
+
+A range keeps true timecode: its start time in the Broadcast WAV data is moved to where the range begins, and the range is added to the file names.
 
 The source file is never modified, existing files are never overwritten, and sample bytes are copied unchanged.
 
@@ -41,7 +44,7 @@ Clips are placed at the start of the Arrangement with Warp off. Live copies the 
 
 ## Supported files
 
-WAV, Broadcast WAV and RF64; 8/16/24/32-bit PCM and 32-bit float; up to 32 channels shown. Track names come from iXML, or from `sTRK`/`zTRK` lines in the bext chunk (Sound Devices, Zoom).
+WAV, Broadcast WAV and RF64; 8/16/24/32-bit PCM and 32-bit float; the first 32 channels can be imported. Track names come from iXML, or from `sTRK`/`zTRK` lines in the bext chunk (Sound Devices, Zoom).
 
 ## Command line
 
@@ -53,11 +56,15 @@ node WaveLeaf/engine/cli.js info recording.wav
 node WaveLeaf/engine/cli.js split recording.wav --pairs 1-2 --channels 1,2,5
 ```
 
+```bash
+node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
+```
+
 ## Development
 
-- `node --test test/engine.test.js test/extension.test.js` runs the tests (build the extension first).
+- `node --test test/*.test.js` runs the tests (build the extension first).
 - `node tools/build-device.js` regenerates `WaveLeaf/WaveLeaf.amxd` from code.
-- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and a mode on line 2, then load the device. Modes: none (import everything), `manual` (load only), `paired`, `edit`, `stereo`, `renamed`, `preview` and `previewtime`. The last two play audio. Delete the file afterwards.
+- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and a mode on line 2, then load the device. Modes: none (import everything), `manual` (load only), `paired`, `edit`, `stereo`, `renamed`, `range` (import 0:18 to 0:47), `preview` and `rangepreview`. The last two play audio. Delete the file afterwards.
 - `docs/HANDOFF.md` describes the architecture, what is verified, and what is next.
 
 ## Icon
@@ -76,8 +83,9 @@ The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF
 
 - The device has no download yet; copy the folder from this repository.
 - The extension dialog uses Live 12's default dark colours and does not follow a custom theme.
-- Previews are in the device only, not the extension.
-
+- Previews and ranges are in the device only, not the extension.
+- A recording that Live's player cannot open is previewed from a temporary file, 30 seconds at a time.
+- Only the first 32 channels are listed and imported.
 - A single output larger than 4 GB is refused.
 - Recordings the recorder split across several files are imported one file at a time.
 - The device is unfrozen, so it must stay in its folder with its scripts.

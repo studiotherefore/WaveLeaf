@@ -13,6 +13,8 @@ let job = null;
 const WAVE_BINS = 96;
 const MAX_CHANNELS = 32; // as many as the interface lists
 let loads = 0;           // counts files loaded, so late results of an earlier one can be dropped
+let busy = false;        // from the start of an import until its last clip is placed
+let lastFile = '';       // the recording on screen
 let check = null;        // the running silence check: { cancelled }
 
 function bootVolumeName() {
@@ -80,11 +82,14 @@ async function checkQuiet(info, channels, load) {
 }
 
 async function doInspect(file) {
-  const load = ++loads;
-  if (check) check.cancelled = true;
-  check = null;
+  if (busy) return; // an import is running: its recording stays on screen
   try {
     const info = inspect(toPosix(file));
+    // Only now does the file take the place of the one before.
+    const load = ++loads;
+    if (check) check.cancelled = true;
+    check = null;
+    lastFile = file;
     const f = info.format;
     const payload = {
       path: info.path,
@@ -124,10 +129,10 @@ async function doInspect(file) {
     fail(e, toPosix(file));
   }
 }
-let lastFile = '';
-maxApi.addHandler('inspect', (...parts) => {
-  lastFile = parts.join(' ');
-  return doInspect(lastFile);
+maxApi.addHandler('inspect', (...parts) => doInspect(parts.join(' ')));
+// The interface has placed the last clip, or given up.
+maxApi.addHandler('finished', () => {
+  busy = false;
 });
 // Listening normally plays the recording itself. If the player cannot, the interface asks
 // for a short stereo file of one channel (or pair) instead. Times are seconds.
@@ -157,6 +162,7 @@ process.on('exit', () => {
 });
 
 maxApi.addHandler('resend', () => {
+  busy = false; // the interface has restarted and knows of no import
   maxApi.outlet('wl_ready');
   if (lastFile) return doInspect(lastFile);
 });
@@ -165,6 +171,7 @@ maxApi.addHandler('extract', async (planText) => {
   if (job) return;
   const signal = { cancelled: false };
   job = signal;
+  busy = true;
   let source = '';
   try {
     const plan = JSON.parse(decodeURIComponent(String(planText)));
@@ -194,6 +201,7 @@ maxApi.addHandler('extract', async (planText) => {
     for (const o of result.outputs) await maxApi.outlet('wl_output', encodeURIComponent(JSON.stringify(o)));
     await maxApi.outlet('wl_done', encodeURIComponent(JSON.stringify({ duration: result.duration, outputDir: result.outputDir, count: result.outputs.length })));
   } catch (e) {
+    busy = false;
     fail(e, source);
   } finally {
     job = null;
@@ -212,8 +220,7 @@ const autotest = require('path').join(__dirname, 'waveleaf.autotest.txt');
 if (fs.existsSync(autotest)) {
   setTimeout(async () => {
     const lines = fs.readFileSync(autotest, 'utf8').split('\n');
-    lastFile = lines[0].trim();
-    await doInspect(lastFile);
+    await doInspect(lines[0].trim());
     maxApi.outlet('wl_autotest', (lines[1] || 'auto').trim());
   }, 1500);
 }

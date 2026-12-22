@@ -83,6 +83,12 @@ function createUi() {
     // everything sent to node.script under this name
     // everything sent to the player, and to its channel matrix, since the last call
     player: () => { const out = sent.filter((m) => m[0] >= 2).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (sent[i][0] >= 2) sent.splice(i, 1); return out; },
+    // the player reports a position (seconds), as late as it would take to get there
+    reach(seconds) {
+      const p = ctx.st.play;
+      now = Math.max(now, p.t0 + (seconds - p.from) * 1000);
+      ctx.wl_playpos((seconds - (p.temp ? p.start : 0)) * 1000);
+    },
     // moves the interface's clock forward
     wait(ms) { now += ms; ui.runTasks(); },
     toNode: (name) => sent.filter((m) => m[0] === 0 && m[1] === name).map((m) => m.slice(2)),

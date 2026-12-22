@@ -128,4 +128,40 @@ test('an import of a range writes just those frames', async () => {
   assert.deepStrictEqual(named('wl_error'), []);
   const durations = named('wl_done').map((m) => JSON.parse(decodeURIComponent(m[1])).duration);
   assert.deepStrictEqual(durations, [2400 / 48000, 2800 / 48000]);
+  handlers.finished();
+});
+
+test('a file that cannot be read leaves the one on screen as it was', async () => {
+  sent.length = 0;
+  const big = sparse('big2.wav', 40, BIG, [[1, 0]]);
+  const bad = path.join(tmp, 'notes.txt');
+  fs.writeFileSync(bad, 'not audio, but long enough to be looked at as a file header');
+  const done = until('wl_checked');
+  await handlers.inspect(big);
+  await handlers.inspect(bad);
+  assert.strictEqual(named('wl_error').length, 1);
+  assert.strictEqual((await done).length, 1 + 31); // channels 2 to 32: none beyond the list
+  assert.strictEqual(named('wl_wave').length, 32);
+  sent.length = 0;
+  await handlers.resend();
+  assert.strictEqual(JSON.parse(decodeURIComponent(named('wl_info')[0][1])).fileName, 'big2.wav');
+});
+
+test('files dropped during an import are ignored until it is over', async () => {
+  sent.length = 0;
+  const file = path.join(tmp, 'moved.wav');
+  await handlers.extract(encodeURIComponent(JSON.stringify({ path: file, channels: [1], pairs: [], names: {} })));
+  assert.strictEqual(named('wl_done').length, 1); // split, and now being placed in Live
+  await handlers.inspect(file);
+  assert.strictEqual(named('wl_info').length, 0);
+  handlers.finished();
+  await handlers.inspect(file);
+  assert.strictEqual(named('wl_info').length, 1);
+});
+
+test('a failed import does not block the next file', async () => {
+  sent.length = 0;
+  await handlers.extract(encodeURIComponent(JSON.stringify({ path: path.join(tmp, 'nowhere.wav'), channels: [1], pairs: [], names: {} })));
+  await handlers.inspect(path.join(tmp, 'moved.wav'));
+  assert.strictEqual(named('wl_info').length, 1);
 });
