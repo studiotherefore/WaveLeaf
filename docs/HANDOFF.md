@@ -66,7 +66,6 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 - Saving and reopening a Set.
 - Listening to a recording on an external drive or card. The player is then given a `Volume:/path`, which has never been tried in Live, and it may keep the card from being ejected.
 - Pointer shape over a range's edge, wheel direction and speed, and whether Live's device area scrolls along. The owner reported no trouble but was not asked about each.
-- `assets/screenshots/device.jpg` still shows the version before ranges.
 - The temporary-file preview in Live, and what the player does when it cannot open a second file: if it keeps the first one, that one would play.
 - Track names from a real recorder file. The sample has no bext or iXML.
 - Themes other than the owner's. Light themes matter most.
