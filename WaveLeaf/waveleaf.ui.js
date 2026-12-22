@@ -108,10 +108,12 @@ var st = {
   hoverX: 0,
   play: null,     // while listening: { ch, start, end, at: seconds in the recording, bound: stops at the range's end,
                   //   from: where the player was last sent to,
-                  //   temp: from a temporary file, waiting: for that file, heard, t0, seen: clock }
+                  //   temp: from a temporary file, waiting: for that file, heard,
+                  //   t0: clock when it was sent there, still: ticks without movement }
   last: 0,        // last channel listened to
   routes: [],     // channel matrix connections in use: [input, output]
   opened: false,  // the player has this recording open
+  failed: 0,      // times in a row that this recording did not start directly
   temp: false     // the player cannot play this recording directly
 };
 var hits = [];
@@ -155,6 +157,7 @@ function wl_info(text) {
   outlet(3, 'snap', 0);
   st.routes = [];
   st.temp = false;
+  st.failed = 0;
   openSource();
   var i;
   for (i = 0; i < channelCount(); i++) st.sel.push(true);
@@ -211,6 +214,7 @@ function wl_error() {
   stopPreview();
   st.opened = false; // the recording may have gone; start over with it next time
   st.temp = false;
+  st.failed = 0;
   st.phase = 'idle';
   setStatus(arrayfromargs(arguments).join(' '), 'bad');
 }
@@ -229,7 +233,7 @@ function wl_done(text) {
   var result = JSON.parse(decodeURIComponent(String(text)));
   result.outputs = pendingOutputs;
   pendingOutputs = [];
-  startImport(result);
+  guarded(function () { startImport(result); });
 }
 
 // ---------- helpers ----------
@@ -413,8 +417,10 @@ function text() {
 // ---------- listening ----------
 
 var FULL = 0.9999999;    // full level; a decimal, so Max does not receive an integer
-var NO_START_MS = 500;   // no movement for this long: the player cannot play the file
-var NO_MOVE_MS = 1000;   // no movement for this long later on: playback is over
+// Counted in timer ticks of 0.1 s, not by the clock: when Live is held up, the timer waits too.
+var NO_START = 5;        // no movement for this long: play from a temporary file
+var NO_MOVE = 10;        // no movement for this long later on: playback is over
+var MAX_FAILED = 2;      // no start this often in a row: the player cannot play the recording
 
 function clock() {
   return new Date().getTime();
@@ -472,9 +478,9 @@ function channelToPlay() {
 }
 
 function startPlay(ch, span) {
-  if (st.play && st.temp) outlet(2, 0); // the next temporary file takes a moment to arrive
+  if (st.play && (st.temp || st.play.temp)) outlet(2, 0); // the next file takes a moment to arrive
   st.last = ch;
-  st.play = { ch: ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
+  st.play = { ch: ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: st.temp, heard: false, t0: clock(), still: 0 };
   if (st.temp) {
     askForPreview();
   } else {
@@ -510,7 +516,8 @@ function rangeChanged() {
   }
   p.end = end;
   p.from = p.at;
-  p.t0 = p.seen = clock();
+  p.t0 = clock();
+  p.still = 0;
   if (p.temp) {
     // the temporary file holds the old stretch: ask for another
     p.start = p.at;
@@ -534,13 +541,15 @@ function wl_preview() {
   if (!p || !p.waiting || p.ch !== a[0] || Math.abs(p.start - a[1]) > 0.001) return; // no longer wanted
   p.waiting = false;
   p.t0 = clock();
+  p.still = 0;
   if (p.end - p.start > a[2] + 0.01) {
     p.end = p.start + a[2];
-    setStatus('Limited to 30 seconds for this file.', 'note');
+    setStatus('Limited to 30 seconds ' + (st.temp ? 'for this file.' : 'this time.'), 'note');
   }
   route(0, 1);
   outlet(3, 'snap', 1);
   outlet(2, 'open', a.slice(3).join(' '));
+  st.opened = false; // the player no longer holds the recording
   outlet(2, 'seek', 0, a[2] * 1000);
 }
 
@@ -553,27 +562,31 @@ function wl_playpos(ms) {
   if (at > p.from + (clock() - p.t0) / 1000 + 0.5) return; // still from what was playing before
   p.at = at;
   p.heard = true;
-  p.seen = clock();
+  p.still = 0;
+  if (!p.temp) st.failed = 0;
   mgraphics.redraw();
 }
 
 function playTick() {
   var p = st.play;
   if (!p || p.waiting) return;
-  var now = clock();
+  p.still++;
   if (p.heard) {
-    if (now - p.seen >= NO_MOVE_MS) stopPreview();
-  } else if (now - p.t0 >= NO_START_MS) {
+    if (p.still >= NO_MOVE) stopPreview();
+  } else if (p.still >= NO_START) {
     if (p.temp) {
       // nothing moves at all, so the recording was not to blame
       stopPreview();
       st.temp = st.opened = false;
+      st.failed = 0;
       setStatus('No sound from Live. Is audio on?', 'bad');
       return;
     }
-    // this recording does not play directly: use temporary files for it from now on
-    st.temp = p.temp = p.waiting = true;
-    p.t0 = now;
+    // Use a temporary file for this once. A slow disk may be all it was, so the recording
+    // gets another try next time; after that, temporary files are used from the start.
+    p.temp = p.waiting = true;
+    st.failed++;
+    st.temp = st.failed >= MAX_FAILED;
     outlet(2, 0);
     askForPreview();
   }
@@ -598,8 +611,8 @@ function endPlay() {
 function wl_playdone() {
   var p = st.play;
   if (!p || p.waiting) return;
-  var nearEnd = p.heard && p.end - p.at < 0.1;
-  if (clock() - p.t0 < 150 && !nearEnd) return; // the end of the previous one
+  // Too early: the end of the previous one. Very short plays are over sooner than that.
+  if (clock() - p.t0 < Math.min(150, (p.end - p.from) * 500)) return;
   endPlay();
 }
 
@@ -637,8 +650,14 @@ function dragWave(x) {
 
 function dropWave() {
   var d = st.drag;
-  if (d.moved) rangeChanged();
-  else playFrom(d.ch, timeAt(d.x, WAVE_X, WAVE_W, st.info.duration));
+  if (d.moved) {
+    rangeChanged();
+    return;
+  }
+  // Edges are rounded to 0.1 s, clicks are not. A click on the start line still counts as inside.
+  var at = timeAt(d.x, WAVE_X, WAVE_W, st.info.duration, 1000);
+  if (st.range && at < st.range.start && timeAt(d.x, WAVE_X, WAVE_W, st.info.duration) >= st.range.start) at = st.range.start;
+  playFrom(d.ch, at);
 }
 
 // ---------- actions ----------
@@ -736,8 +755,17 @@ function cancelSteps() {
   job = null;
 }
 
+// Runs a step of the import. Should Live break it off, the import ends with a message.
+function guarded(fn) {
+  try {
+    fn();
+  } catch (e) {
+    importFailed('Import stopped: ' + (e.message || e));
+  }
+}
+
 function later(fn, ms) {
-  stepTask = new Task(fn, this);
+  stepTask = new Task(function () { guarded(fn); }, this);
   stepTask.schedule(ms);
 }
 

@@ -153,7 +153,7 @@ async function extract(filePath, options) {
   for (const out of plan) {
     out.dataSize = frames * f.bytesPerSample * out.channels.length;
     if (out.dataSize > MAX_OUTPUT_DATA) {
-      throw new WavError('"' + out.name + '" would be larger than 4 GB, which is not supported yet. Import a shorter range.');
+      throw new WavError('Over 4 GB. Import a shorter range. ("' + out.name + '")');
     }
   }
   fs.mkdirSync(outputDir, { recursive: true });

@@ -75,7 +75,7 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 
 Working and checked in Live 12.4.17: loading a file by drag and drop, waveforms and peak levels, unticking and hiding silent channels, scrolling through 16 and 32 channels, stereo pairing, renaming, listening straight from the recording, choosing a range by dragging and by typing, importing at the start and at the playhead, the Warp/alignment check, and following Live's theme. An imported range was identical, byte for byte, to a cut made with ffmpeg. The 16- and 32-channel recordings were made up for the test.
 
-Not yet checked in Live: saving and reopening a Set, track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
+Not yet checked in Live: listening to a recording on an external drive or card, saving and reopening a Set, track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
 
 The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF.md) for the full development state.
 
@@ -84,7 +84,8 @@ The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF
 - The device has no download yet; copy the folder from this repository.
 - The extension dialog uses Live 12's default dark colours and does not follow a custom theme.
 - Previews and ranges are in the device only, not the extension.
-- A recording that Live's player cannot open is previewed from a temporary file, 30 seconds at a time.
+- A recording that Live's player cannot open is previewed from a temporary file, 30 seconds at a time. The same happens for one click if the recording is slow to start, for example on a disk that was asleep.
+- In recordings over 256 MB the extension marks very low channels as quiet and leaves them ticked; it does not read them in full as the device does.
 - Only the first 32 channels are listed and imported.
 - A single output larger than 4 GB is refused.
 - Recordings the recorder split across several files are imported one file at a time.

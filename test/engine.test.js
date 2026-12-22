@@ -426,7 +426,7 @@ test('the 4 GB limit applies to the range, not the recording', async () => {
   fs.ftruncateSync(fd, front.length + dataBytes);
   fs.writeSync(fd, mark, 0, mark.length, front.length + 1100000000 * 4);
   fs.closeSync(fd);
-  await assert.rejects(extract(file, {}), /4 GB/);
+  await assert.rejects(extract(file, {}), /^WavError: Over 4 GB\. Import a shorter range\./); // fits the device's status line
   const r = await extract(file, { startFrame: 1100000000, endFrame: 1100001000 });
   assert.ok(dataOf(r.outputs[0].path).data.equals(mark));
   fs.unlinkSync(file);

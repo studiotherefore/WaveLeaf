@@ -1,6 +1,6 @@
 # Range import and large channel counts
 
-Design for the WaveLeaf Max for Live device. Written 2026-12-21. Status: approved by the owner on 2026-12-21; not built yet.
+Design for the WaveLeaf Max for Live device. Written 2026-12-21. Status: approved by the owner on 2026-12-21; built the same day; see `docs/HANDOFF.md` for what is verified.
 
 Working mockup: [many channels](../mockups/2026-12-21-many-channels.html). Open it in a browser. Mockup 2 is the chosen layout and also shows the chosen way to drag a range. Where the mockup and this document differ, this document wins.
 

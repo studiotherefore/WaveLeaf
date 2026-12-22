@@ -164,4 +164,6 @@ test('channels are not called silent when the levels were only sampled', () => {
   const silentCount = (approximate) => (chooserHtml(info, { ...levels, approximate }).match(/"silent":true/g) || []).length;
   assert.strictEqual(silentCount(false), 1);
   assert.strictEqual(silentCount(true), 0);
+  assert.strictEqual((chooserHtml(info, { ...levels, approximate: true }).match(/"quiet":true/g) || []).length, 1);
+  assert.strictEqual((chooserHtml(info, { ...levels, approximate: false }).match(/"quiet":true/g) || []).length, 0);
 });

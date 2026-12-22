@@ -304,10 +304,20 @@ test('a file that does not move in the player is played from a temporary file in
   ui.player();
   ui.send('wl_preview', 3, 30, 30, '/tmp/p', '1.wav');
   assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, 0, 10], ['matrix', 2, 1, 0, 10], ['matrix', 0, 0, ON, 10], ['matrix', 1, 1, ON, 10], ['snap', 1], ['open', '/tmp/p 1.wav'], ['seek', 0, 30000]]);
-  assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
+  assert.ok(shows(ui, 'Limited to 30 seconds this time.'));
   ui.reach(35);
   eq(ui.ctx.st.play.at, 35);
-  press(ui, 4, 70); // the file stays in this mode
+  press(ui, 4, 70); // the recording itself is tried once more
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 0 || m[0] === 'open' || m[0] === 'seek'), [[0], ['open', '/rec/Take 7.wav'], ['seek', 70000, 75000]]);
+  ui.wait(600);
+  eq(ui.toNode('preview').length, 2);
+  ui.send('wl_preview', 4, 70, 5, '/tmp/p2.wav');
+  ui.reach(71);
+  press(ui, 3, 10); // it failed twice in a row: the file stays with temporary files
+  assert.deepStrictEqual(ui.toNode('preview').pop(), [3, 0, 10, 75]);
+  ui.send('wl_preview', 3, 10, 30, '/tmp/p3.wav');
+  assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
+  press(ui, 4, 70);
   assert.deepStrictEqual(ui.toNode('preview').pop(), [4, 0, 70, 75]);
   ui.send('wl_preview', 4, 70, 5, '/tmp/p2.wav');
   assert.ok(shows(ui, 'Playing Mic 4'));
@@ -620,4 +630,75 @@ test('the bridge is told when an import is over', () => {
   eq(ui.toNode('finished').length, 0);
   ui.send('importFailed', 'Live refused.');
   eq(ui.toNode('finished').length, 1);
+});
+
+// ---------- found in the final review ----------
+
+test('one slow start does not limit the recording to 30 seconds from then on', () => {
+  const ui = ready(6, []);
+  for (let round = 0; round < 3; round++) {
+    press(ui, 3, 30);
+    ui.wait(600);
+    ui.send('wl_preview', 3, 30, 30, '/tmp/p.wav');
+    ui.reach(31);
+    ui.player();
+    press(ui, 4, 30);
+    assert.deepStrictEqual(seeks(ui.player()), [['seek', 30000, 75000]]);
+    ui.reach(31); // plays: the slow start is forgotten
+    ui.clickOn('play');
+    eq(ui.ctx.st.play, null);
+  }
+});
+
+test('Live being held up for a while does not end playback or call for a temporary file', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.stall(2000);
+  eq(ui.toNode('preview').length, 0);
+  ui.reach(31);
+  ui.stall(3000);
+  assert.ok(ui.ctx.st.play);
+  ui.reach(34);
+  eq(ui.ctx.st.play.at, 34);
+});
+
+test('a click in a short recording plays from where it was made', () => {
+  const ui = ready(2, [], { duration: 3 });
+  ui.ctx.st.range = { start: 1, end: 2 };
+  const { y } = ui.hit('row1:wave');
+  ui.click(306 + 290 * 1.96 / 3, y);
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 1960, 2000]]);
+  ui.clickOn('play');
+  ui.click(306 + 290 * 0.97 / 3, y); // on the edge line, which was rounded to 1.0 s
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 1000, 2000]]);
+});
+
+test('a play too short to report a position ends without an error', () => {
+  const ui = ready(1, [], { duration: 0.03 });
+  ui.clickOn('play');
+  ui.stall(6);
+  ui.send('wl_playdone'); // from a stop just before
+  assert.ok(ui.ctx.st.play);
+  ui.stall(60);
+  ui.send('wl_playdone');
+  eq(ui.ctx.st.play, null);
+  assert.ok(!shows(ui, 'No sound from Live. Is audio on?'));
+});
+
+test('an import that Live breaks off ends with a message, and the device stays usable', () => {
+  for (const early of [true, false]) {
+    const ui = ready(6, []);
+    ui.clickOn('import');
+    ui.liveFails = true;
+    if (early) {
+      ui.send('wl_done', encodeURIComponent(JSON.stringify({ duration: 75, dir: '/rec' })));
+    } else { // at a later step
+      ui.ctx.st.phase = 'importing';
+      ui.ctx.later(() => { throw new Error('Live said no'); }, 10);
+      ui.runTasks();
+    }
+    eq(ui.ctx.st.phase, 'idle');
+    eq(ui.toNode('finished').length, 1);
+    assert.ok(shows(ui, 'Import stopped: Live said no'));
+  }
 });

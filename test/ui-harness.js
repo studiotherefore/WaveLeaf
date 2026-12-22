@@ -43,7 +43,7 @@ function createUi() {
   const ctx = vm.createContext({
     mgraphics, Task,
     Date: class { getTime() { return now; } },
-    LiveAPI: class {},
+    LiveAPI: class { constructor() { if (ui.liveFails) throw new Error('Live said no'); } },
     box: { rect: [0, 0, 664, 169], getboxattr: () => [0, 0, 664, 169], setboxattr: () => {} },
     max: { getcolor: () => undefined },
     patcher: { getnamed: () => editor },
@@ -89,8 +89,10 @@ function createUi() {
       now = Math.max(now, p.t0 + (seconds - p.from) * 1000);
       ctx.wl_playpos((seconds - (p.temp ? p.start : 0)) * 1000);
     },
-    // moves the interface's clock forward
-    wait(ms) { now += ms; ui.runTasks(); },
+    // moves the interface's clock forward, running its timers every 0.1 s
+    wait(ms) { for (; ms > 0; ms -= 100) { now += Math.min(100, ms); ui.runTasks(); } },
+    // Live is held up: time passes, and only then do the timers get one turn
+    stall(ms) { now += ms; ui.runTasks(); },
     toNode: (name) => sent.filter((m) => m[0] === 0 && m[1] === name).map((m) => m.slice(2)),
     runTasks() {
       const due = tasks.splice(0);

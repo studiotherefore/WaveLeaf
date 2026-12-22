@@ -117,7 +117,10 @@ function chooserHtml(info, levels) {
       const out = { index: c.index, name: c.name };
       if (levels && levels.peaks[i]) {
         out.peak = levels.max[i];
-        out.silent = !levels.approximate && levels.max[i] < SILENT;
+        // only sampled, so there may be sound in between: quiet, but not called silent
+        const low = levels.max[i] < SILENT;
+        out.silent = low && !levels.approximate;
+        out.quiet = low && levels.approximate;
         out.levels = Array.from(levels.peaks[i], (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + SCALE_DB) / SCALE_DB) * 255))) : 0));
       }
       return out;
@@ -170,6 +173,7 @@ function chooserHtml(info, levels) {
   function peakText(c) {
     if (c.peak === undefined) return "";
     if (c.silent) return "silent";
+    if (c.quiet) return "quiet";
     return (20 * Math.log10(c.peak)).toFixed(1) + " dB";
   }
   function drawWave(canvas, c, on) {

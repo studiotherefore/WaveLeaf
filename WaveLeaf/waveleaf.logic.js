@@ -41,10 +41,11 @@ function parseTime(text) {
 
 // ---------- ranges ----------
 
-function timeAt(x, waveX, waveW, duration) {
+function timeAt(x, waveX, waveW, duration, steps) {
   if (x <= waveX + END_SNAP) return 0;
   if (x >= waveX + waveW - END_SNAP) return duration;
-  return Math.min(duration, Math.round((x - waveX) / waveW * duration * 10) / 10);
+  steps = steps || 10; // per second
+  return Math.min(duration, Math.round((x - waveX) / waveW * duration * steps) / steps);
 }
 
 function makeRange(a, b, duration) {
