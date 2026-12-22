@@ -153,22 +153,22 @@ To the right of Start and Playhead, in the space the status line uses now:
 
 These decide parts of the build. Use a throwaway device in an empty Set. It plays audio, so **ask the owner first**.
 
-| Question | If not |
-|---|---|
-| Does `sfplay~ 32 1` open 6-channel 24-bit, 32-channel 24-bit and 32-bit float WAVs, and play the right channel? | Use temporary files for the kinds that fail |
-| Does it open RF64, or failing that, play it as raw audio (`openraw`, then `offset`, `samptype`, `srate` and `srcchans` from the header WaveLeaf already reads)? Does that hold past 4 GB into the file? | RF64 uses temporary files, limited to 30 seconds |
-| Does `seek <start ms> <end ms>` start promptly and stop at the end, and does it send the end bang? | Stop from the position instead |
-| Does the position outlet give milliseconds from the start of the file, also when the file and Live use different sample rates? | Keep the clock-based position |
-| Does `onwheel` arrive in a device, and with which arguments? (`jsui` in Live 12.4.17 has the handler; it is not in the documentation found.) Does Live also scroll its device chain? | The scrollbar is dragged only |
-| Does `setcursor` work? | Brighten the edge on hover |
+| Question | If not | Result (Live 12.4.17, 2026-12-21) |
+|---|---|---|
+| Does `sfplay~ 32 0 1` open 6-channel 24-bit, 32-channel 24-bit and 32-bit float WAVs, and play the right channel? | Use temporary files for the kinds that fail | Yes for all of them, and for 8, 16 and 32-bit, 96 kHz and names with umlauts |
+| Does it open RF64, or failing that, play it as raw audio (`openraw`, then `offset`, `samptype`, `srate` and `srcchans` from the header WaveLeaf already reads)? Does that hold past 4 GB into the file? | RF64 uses temporary files, limited to 30 seconds | Yes, opened directly, also 18 minutes into a 5 GB file. Raw playback gave a wrong channel with 32 channels and is not needed |
+| Does `seek <start ms> <end ms>` start promptly and stop at the end, and does it send the end bang? | Stop from the position instead | Yes. Sound within about 0.1 s, and the end bang when it stops. A `seek` during playback sends no extra end bang; `0` sends one at once |
+| Does the position outlet give milliseconds from the start of the file, also when the file and Live use different sample rates? | Keep the clock-based position | Yes, checked with 48 and 96 kHz files and 18 minutes into a file. It is 0 when nothing plays |
+| Does `onwheel` arrive in a device, and with which arguments? (`jsui` in Live 12.4.17 has the handler; it is not in the documentation found.) Does Live also scroll its device chain? | The scrollbar is dragged only | Arrives as `onwheel(x, y, dx, dy, ...)`, with small fractions: the smallest step seen is 1/256. `ondrag` reports the release with button 0, after a drag and after a plain click. Whether Live's device chain scrolls too is still to be checked |
+| Does `setcursor` work? | Brighten the edge on hover | It runs without an error, but the left-right shape (8) was never logged, so it is unconfirmed. Do both: set the pointer and brighten the edge |
 
 ### Playback
 
-- Replace `sfplay~ 2` with `sfplay~ 32 1`: 32 channels plus a position signal. Its reference allows up to 64 channels.
+- Replace `sfplay~ 2` with `sfplay~ 32 0 1`: 32 channels, the default buffer size, and a position signal. Its reference allows up to 64 channels.
 - A `matrix~ 32 2` picks the channel or pair, with a ramp of about 10 ms so switching doesn't click.
-- Open the source once when a file loads, then `seek` for every play. Read the position about 25 times a second with `snapshot~`, and draw the playhead from it.
+- Open the source once when a file loads, then `seek` for every play. Send `0` before opening another file: `open` alone does not stop the one playing. Read the position about 25 times a second with `snapshot~`, and draw the playhead from it.
 - Ignore a position outside the stretch being played; it belongs to the previous one. Do not treat the end signal from a stopped preview as the end of the new one. The current code ignores one that comes within 150 ms.
-- **Fallback:** the bridge decides from the file's header. Any kind of file that failed the trial uses temporary files. RF64 is the one to watch: `sfplay~`'s reference doesn't list it, and it is what recorders use above 4 GB, where ranges matter most. That is why the trial also tries raw playback. If a direct play shows no movement within 500 ms, switch that file to the fallback. The fallback is today's `preview.js` through the same player: at most 30 seconds, and if the range is longer the playhead stops there and the status line says `Preview limited to 30 seconds for this file.`
+- **Fallback:** every kind of file passed the trial, so all are played directly. If a direct play shows no movement within 500 ms, switch that file to temporary files. That is today's `preview.js` through the same player: at most 30 seconds, and if the range is longer the playhead stops there and the status line says `Preview limited to 30 seconds for this file.`
 
 ### Pieces
 
