@@ -42,7 +42,12 @@ function toMaxPath(p) {
   return bootVolume ? bootVolume + ':' + p : p;
 }
 
-function fail(e) {
+// source: the recording that was being read, named in the message if it has gone.
+function fail(e, source) {
+  if (source && !fs.existsSync(source)) {
+    maxApi.outlet('wl_error', 'Cannot find ' + path.basename(source) + '.');
+    return;
+  }
   maxApi.outlet('wl_error', e && e.name === 'WavError' ? e.message : 'Unexpected error: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' ') : e));
 }
 
@@ -83,6 +88,7 @@ async function doInspect(file) {
     const f = info.format;
     const payload = {
       path: info.path,
+      playPath: info.path.startsWith('/Volumes/') ? toMaxPath(info.path) : info.path,
       fileName: info.fileName,
       channels: info.channels.map((c) => ({ index: c.index, name: c.name })),
       pairs: info.suggestedPairs,
@@ -115,7 +121,7 @@ async function doInspect(file) {
       console.error('overview failed', e);
     }
   } catch (e) {
-    fail(e);
+    fail(e, toPosix(file));
   }
 }
 let lastFile = '';
@@ -123,21 +129,25 @@ maxApi.addHandler('inspect', (...parts) => {
   lastFile = parts.join(' ');
   return doInspect(lastFile);
 });
-// Audition: write a short stereo file of one channel (or pair) starting at a point
-// in the recording, and hand its path to the device's file player.
+// Listening normally plays the recording itself. If the player cannot, the interface asks
+// for a short stereo file of one channel (or pair) instead. Times are seconds.
 let previewFile = '';
 let previewCount = 0;
-maxApi.addHandler('preview', async (left, right, fraction, seconds) => {
+maxApi.addHandler('preview', async (left, right, start, end) => {
   if (!lastFile) return;
+  const source = toPosix(lastFile);
   try {
+    const info = inspect(source);
+    const rate = info.format.sampleRate;
+    const startFrame = Math.round(start * rate);
     const out = path.join(os.tmpdir(), 'waveleaf-preview', process.pid + '-' + ++previewCount + '.wav');
-    const r = preview(toPosix(lastFile), { left, right: right || undefined, startFraction: fraction, seconds: seconds || 30, outPath: out });
+    const r = preview(info, { left, right: right || undefined, startFrame, frames: Math.round(end * rate) - startFrame, outPath: out });
     const old = previewFile;
     previewFile = out;
-    await maxApi.outlet('wl_preview', left, r.startFraction, r.seconds, r.sampleRate, out);
+    await maxApi.outlet('wl_preview', left, start, r.seconds, out);
     if (old) setTimeout(() => fs.unlink(old, () => {}), 3000);
   } catch (e) {
-    fail(e);
+    fail(e, source);
   }
 });
 process.on('exit', () => {
@@ -155,8 +165,10 @@ maxApi.addHandler('extract', async (planText) => {
   if (job) return;
   const signal = { cancelled: false };
   job = signal;
+  let source = '';
   try {
     const plan = JSON.parse(decodeURIComponent(String(planText)));
+    source = plan.path;
     let last = 0;
     const result = await extract(plan.path, {
       channels: [].concat(plan.channels || []).filter(Number.isInteger),
@@ -175,7 +187,7 @@ maxApi.addHandler('extract', async (planText) => {
     for (const o of result.outputs) await maxApi.outlet('wl_output', encodeURIComponent(JSON.stringify(o)));
     await maxApi.outlet('wl_done', encodeURIComponent(JSON.stringify({ duration: result.duration, outputDir: result.outputDir, count: result.outputs.length })));
   } catch (e) {
-    fail(e);
+    fail(e, source);
   } finally {
     job = null;
   }

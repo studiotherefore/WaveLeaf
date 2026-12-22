@@ -303,7 +303,7 @@ same(playSpan(r, 47, 75), { start: 47, end: 75 }); same(playSpan(null, 20, 75), 
   - `wl_playpos` moves the playhead; one outside `start`..`end` is ignored. An end signal within 150 ms of a new play is ignored; a later one ends it.
   - ▶ with nothing listened to plays the first ticked channel in the list from 0, or the first channel when none is ticked; ▶ while playing sends `0`.
   - Clicking the playing channel stops. A new `wl_info`, Import, and changing the playing channel's pairing stop it.
-  - `temp` mode sends `preview` to the bridge, and shows `Preview limited to 30 seconds for this file.` when the span is longer than 30 s.
+  - `temp` mode sends `preview` to the bridge, and shows `Limited to 30 seconds for this file.` when the span is longer than 30 s.
   - No position within 500 ms of a direct play: the same play is retried in `temp` mode, and the file stays in that mode.
   - Bridge `preview` for a missing source replies `wl_error` naming the file, and the interface returns to idle.
 - [ ] **Step 2: Run and see them fail.**

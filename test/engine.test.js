@@ -330,7 +330,7 @@ test('preview writes the requested slice as stereo, mono channels on both sides'
     const out = path.join(tmp, 'previews', 'p' + spec.bits + '.wav');
 
     // a stereo pair from a quarter of the way in, a quarter of a second long
-    const a = preview(file, { left: 2, right: 3, startFraction: 0.25, seconds: 0.25, outPath: out });
+    const a = preview(file, { left: 2, right: 3, startFrame: 12000, frames: 12000, outPath: out });
     assert.strictEqual(a.startFrame, 12000);
     assert.strictEqual(a.frames, 12000);
     let got = dataOf(out);
@@ -342,7 +342,7 @@ test('preview writes the requested slice as stereo, mono channels on both sides'
     assert.ok(got.data.equals(whole.subarray(12000 * bps * 2, 24000 * bps * 2)));
 
     // a mono channel is duplicated; a request past the end is cut short
-    const b = preview(file, { left: 1, startFraction: 0.99, seconds: 30, outPath: out });
+    const b = preview(file, { left: 1, startFrame: 47520, frames: 48000 * 30, outPath: out });
     assert.strictEqual(b.startFrame, 47520);
     assert.strictEqual(b.frames, 480);
     got = dataOf(out);
@@ -481,4 +481,13 @@ test('the full check lets other work run and stops when cancelled', async () => 
   const signal = { cancelled: false };
   setImmediate(() => { signal.cancelled = true; });
   assert.strictEqual(await scanChannels(inspect(file), [1], { signal }), null);
+});
+
+test('a temporary preview is never longer than 30 seconds, and needs a start inside the recording', () => {
+  const { file } = writeWav({ channels: 1, bits: 16, rate: 1000, frames: 40000 });
+  const out = path.join(tmp, 'long-preview.wav');
+  const r = preview(file, { left: 1, startFrame: 5000, frames: 35000, outPath: out });
+  assert.strictEqual(r.frames, 30000);
+  assert.strictEqual(r.seconds, 30);
+  assert.throws(() => preview(file, { left: 1, startFrame: 40000, frames: 10, outPath: out }), /range/i);
 });

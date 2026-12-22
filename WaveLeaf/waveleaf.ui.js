@@ -1,9 +1,10 @@
 // WaveLeaf: device interface and Live integration (jsui, ES5).
 // Inlet: messages from node.script and from the name editor.
-// Outlet 0: to node.script. Outlet 1: bang opens the file dialog. Outlet 2: to the audition player.
+// Outlet 0: to node.script. Outlet 1: bang opens the file dialog. Outlet 2: to the player.
+// Outlet 3: 'matrix ...' to the player's channel matrix, 'snap 0|1' to its position readout.
 autowatch = 1;
 inlets = 1;
-outlets = 3;
+outlets = 4;
 include('waveleaf.logic.js'); // times, ranges and rows: everything that needs no Max calls
 
 mgraphics.init();
@@ -100,7 +101,12 @@ var st = {
   statusKind: 'dim',
   hover: '',
   hoverX: 0,
-  play: null      // { ch, startFraction, seconds, t0 } while a channel is being auditioned
+  play: null,     // while listening: { ch, start, end, at: seconds in the recording,
+                  //   temp: from a temporary file, waiting: for that file, heard, t0, seen: clock }
+  last: 0,        // last channel listened to
+  routes: [],     // channel matrix connections in use: [input, output]
+  opened: false,  // the player has this recording open
+  temp: false     // the player cannot play this recording directly
 };
 var hits = [];
 var job = null;
@@ -133,15 +139,21 @@ function wl_info(text) {
   st.top = 0;
   st.wheel = 0;
   st.drag = null;
+  st.last = 0;
   endEdit();
   stopPreview();
+  outlet(3, 'matrix', 'clear');
+  outlet(3, 'snap', 0);
+  st.routes = [];
+  st.temp = false;
+  openSource();
   var i;
   for (i = 0; i < channelCount(); i++) st.sel.push(true);
   for (i = 0; i < info.pairs.length; i++) {
     if (info.pairs[i] && info.pairs[i].left && info.pairs[i].right <= channelCount()) st.pairs[info.pairs[i].left] = info.pairs[i].right;
   }
   st.phase = 'idle';
-  if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' channels can be imported.', 'bad');
+  if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' can be imported.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
   else setStatus(HINT, 'dim');
 }
@@ -187,6 +199,9 @@ function settleSilent(channels) {
 
 function wl_error() {
   cancelSteps();
+  stopPreview();
+  st.opened = false; // the recording may have gone; start over with it next time
+  st.temp = false;
   st.phase = 'idle';
   setStatus(arrayfromargs(arguments).join(' '), 'bad');
 }
@@ -358,70 +373,156 @@ function text() {
   setStatus(HINT, 'dim');
 }
 
-// ---------- audition ----------
+// ---------- listening ----------
 
-function previewAt(ch, fraction, seconds) {
+var FULL = 0.9999999;    // full level; a decimal, so Max does not receive an integer
+var NO_START_MS = 500;   // no movement for this long: the player cannot play the file
+var NO_MOVE_MS = 1000;   // no movement for this long later on: playback is over
+
+function clock() {
+  return new Date().getTime();
+}
+
+function openSource() {
+  outlet(2, 'open', st.info.playPath);
+  st.opened = true;
+}
+
+// Sends two of the player's channels (from 0) to the left and right outputs, and no others.
+function route(left, right) {
+  var want = [[left, 0], [right, 1]];
+  var i;
+  for (i = 0; i < st.routes.length; i++) {
+    var old = st.routes[i];
+    if (old[0] !== want[old[1]][0]) outlet(3, 'matrix', old[0], old[1], 0, 10);
+  }
+  for (i = 0; i < want.length; i++) outlet(3, 'matrix', want[i][0], want[i][1], FULL, 10);
+  st.routes = want;
+}
+
+// A click on a channel's waveform: play from there, or stop if it is the one playing.
+function playFrom(ch, at) {
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
-  if (st.play && st.play.ch === ch && !seconds) {
+  if (st.play && st.play.ch === ch) {
     stopPreview();
     return;
   }
-  outlet(0, 'preview', ch, st.pairs[ch] || 0, Math.max(0, Math.min(0.999, fraction)), seconds || 0);
+  var length = st.info.duration;
+  startPlay(ch, playSpan(null, Math.max(0, Math.min(at, length - MIN_RANGE)), length));
 }
 
-// wl_preview <channel> <startFraction> <seconds> <sampleRate> <path...>
-function wl_preview() {
-  var a = arrayfromargs(arguments);
-  var file = a.slice(4).join(' ');
-  outlet(2, 'open', file);
-  outlet(2, 1);
-  st.play = { ch: a[0], startFraction: a[1], seconds: a[2], t0: new Date().getTime(), measure: st.measureNext };
-  st.measureNext = false;
+// The play button: the last channel listened to, from the beginning, or stop.
+function playRange() {
+  if (st.phase !== 'idle' || !st.info) return;
+  commitEdit();
+  if (st.play) {
+    stopPreview();
+    return;
+  }
+  startPlay(channelToPlay(), { start: 0, end: st.info.duration });
+}
+
+function channelToPlay() {
+  var rows = displayRows();
+  var last = leftOf(st.last, st.pairs) || st.last;
+  var ticked = 0;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i] === last) return last;
+    if (!ticked && st.sel[rows[i] - 1]) ticked = rows[i];
+  }
+  return ticked || rows[0] || 1;
+}
+
+function startPlay(ch, span) {
+  st.last = ch;
+  st.play = { ch: ch, start: span.start, end: span.end, at: span.start, temp: st.temp, waiting: st.temp, heard: false, t0: clock(), seen: 0 };
+  if (st.temp) {
+    askForPreview();
+  } else {
+    if (!st.opened) openSource();
+    route(ch - 1, (st.pairs[ch] || ch) - 1);
+    outlet(3, 'snap', 1);
+    outlet(2, 'seek', span.start * 1000, span.end * 1000);
+  }
   if (playTask) playTask.cancel();
   playTask = new Task(playTick, this);
-  playTask.interval = 40;
+  playTask.interval = 100;
   playTask.repeat();
-  setStatus('Playing ' + displayName(a[0]) + '. Click it again to stop.', 'dim');
+  setStatus('Playing ' + displayName(ch), 'dim');
+}
+
+function askForPreview() {
+  outlet(0, 'preview', st.play.ch, st.pairs[st.play.ch] || 0, st.play.start, st.play.end);
+}
+
+// wl_preview <channel> <start> <seconds> <path...>: the temporary file asked for is ready.
+function wl_preview() {
+  var a = arrayfromargs(arguments);
+  var p = st.play;
+  if (!p || !p.waiting || p.ch !== a[0] || Math.abs(p.start - a[1]) > 0.001) return; // no longer wanted
+  p.waiting = false;
+  p.t0 = clock();
+  if (p.end - p.start > a[2] + 0.01) {
+    p.end = p.start + a[2];
+    setStatus('Limited to 30 seconds for this file.', 'dim');
+  }
+  route(0, 1);
+  outlet(3, 'snap', 1);
+  outlet(2, 'open', a.slice(3).join(' '));
+  outlet(2, 'seek', 0, a[2] * 1000);
+}
+
+// The player's position in the file it is playing, in milliseconds. 0 when nothing plays.
+function wl_playpos(ms) {
+  var p = st.play;
+  if (!p || p.waiting) return;
+  var at = ms / 1000 + (p.temp ? p.start : 0);
+  if (at <= p.start || at > p.end) return;
+  p.at = at;
+  p.heard = true;
+  p.seen = clock();
+  mgraphics.redraw();
 }
 
 function playTick() {
-  if (!st.play) {
-    if (playTask) playTask.cancel();
-    return;
+  var p = st.play;
+  if (!p || p.waiting) return;
+  var now = clock();
+  if (p.heard) {
+    if (now - p.seen >= NO_MOVE_MS) stopPreview();
+  } else if (now - p.t0 >= NO_START_MS) {
+    if (p.temp) {
+      stopPreview();
+      return;
+    }
+    // this recording does not play directly: use temporary files for it from now on
+    st.temp = p.temp = p.waiting = true;
+    p.t0 = now;
+    outlet(2, 0);
+    askForPreview();
   }
-  var elapsed = (new Date().getTime() - st.play.t0) / 1000;
-  if (!st.play.measure && elapsed >= st.play.seconds) stopPreview();
-  else mgraphics.redraw();
 }
 
 function stopPreview() {
-  if (playTask) {
-    playTask.cancel();
-    playTask = null;
-  }
   if (!st.play) return;
-  st.play = null;
+  endPlay();
   outlet(2, 0);
+}
+
+function endPlay() {
+  if (playTask) playTask.cancel();
+  playTask = null;
+  st.play = null;
+  outlet(3, 'snap', 0);
   if (st.statusKind === 'dim') setStatus(HINT, 'dim');
   else mgraphics.redraw();
 }
 
-// from the player: playback reached the end of the file, or was stopped
+// from the player: playback reached its end, or was stopped
 function wl_playdone() {
-  if (!st.play) return;
-  var ms = new Date().getTime() - st.play.t0;
-  if (ms < 150) return; // the stop of a previous preview, not this one
-  var measured = st.play.measure;
-  var asked = st.play.seconds;
-  st.play = null;
-  if (playTask) {
-    playTask.cancel();
-    playTask = null;
-  }
-  if (measured) setStatus('Preview of ' + asked.toFixed(2) + ' s ended after ' + (ms / 1000).toFixed(2) + ' s', 'dim');
-  else if (st.statusKind === 'dim') setStatus(HINT, 'dim');
-  else mgraphics.redraw();
+  if (!st.play || st.play.waiting || clock() - st.play.t0 < 150) return; // the end of the previous one
+  endPlay();
 }
 
 // ---------- actions ----------
@@ -450,7 +551,7 @@ function toggleChannel(ch) {
 function togglePair(ch) {
   if (st.phase !== 'idle' || !st.info || !canPair(ch, channelList())) return;
   commitEdit();
-  stopPreview();
+  if (st.play && (st.play.ch === ch || st.play.ch === ch + 1)) stopPreview();
   if (st.pairs[ch]) {
     setRow(ch, st.sel[ch - 1]);
     delete st.pairs[ch];
@@ -789,6 +890,23 @@ function peakText(ch) {
   return (20 * Math.log(peak) / Math.LN10).toFixed(1) + ' dB';
 }
 
+// Plays or stops: orange with a square while playing.
+function playButton(x, y, enabled) {
+  var g = mgraphics;
+  var on = !!st.play;
+  button('play', '', x, y, 18, 16, playRange, on ? 'on' : 'plain', enabled);
+  color(!enabled ? C.ctlOff : (on ? C.ctlOnFg : C.ctlFg));
+  if (on) {
+    g.rectangle(x + 6, y + 5, 6, 6);
+  } else {
+    g.move_to(x + 6.5, y + 4.5);
+    g.line_to(x + 12.5, y + 8);
+    g.line_to(x + 6.5, y + 11.5);
+    g.close_path();
+  }
+  g.fill();
+}
+
 function drawFileColumn(H, idle) {
   var g = mgraphics;
   // drop target: a display panel (the dropfile object sits invisibly on top of it)
@@ -910,11 +1028,7 @@ function drawRows(info, idle) {
 
       var playing = st.play && st.play.ch === chan;
       var hl = null;
-      if (playing) {
-        var total = info.duration;
-        var elapsed = Math.min(st.play.seconds, (new Date().getTime() - st.play.t0) / 1000);
-        hl = { from: st.play.startFraction, to: st.play.startFraction + st.play.seconds / total, at: st.play.startFraction + elapsed / total };
-      }
+      if (playing) hl = { from: st.play.start / info.duration, to: st.play.end / info.duration, at: st.play.at / info.duration };
       if (paired) {
         waveform(chan, c.waveX, c.y + 1, c.waveW, 5, on, hl);
         waveform(st.pairs[chan], c.waveX, c.y + 7, c.waveW, 5, on, hl);
@@ -923,7 +1037,7 @@ function drawRows(info, idle) {
       }
       labelRight(peakText(chan), c.dbRight, base, on ? C.dim : C.faint);
       // click the waveform to listen from that point; click again to stop
-      var waveHot = idle && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { previewAt(chan, (mx - c.waveX) / c.waveW); });
+      var waveHot = idle && hit(id + 'wave', c.waveX, c.y, c.waveW, ROW_H, function (mx) { playFrom(chan, timeAt(mx, c.waveX, c.waveW, info.duration)); });
       if (playing) {
         color([1, 1, 1, 1]);
         g.rectangle(Math.min(c.waveX + c.waveW - 1.5, c.waveX + c.waveW * hl.at), c.y, 1.5, ROW_H);
@@ -987,7 +1101,9 @@ function paint() {
   button('posStart', 'Start', x, by, 40, 16, function () { setPosition(false); }, st.atCursor ? 'plain' : 'on', idle);
   x += 39;
   button('posCursor', 'Playhead', x, by, 56, 16, function () { setPosition(true); }, st.atCursor ? 'on' : 'plain', idle);
-  x += 56 + 10;
+  x += 56 + 9;
+  playButton(x, by, idle && !!info);
+  x += 26;
 
   var count = selectedCount();
   var importW = 100;
@@ -1019,13 +1135,14 @@ function infoFor(id) {
   if (id === 'none') return 'Untick every channel.';
   if (id === 'silent') return st.showSilent ? 'Hide the channels that are silent throughout the recording.' : 'Show the channels that are silent throughout the recording.';
   if (id === 'scroll') return 'Drag to see more channels, or use the mouse wheel.';
+  if (id === 'play') return st.play ? 'Stop listening.' : 'Listen to the last channel you clicked, from the beginning.';
   if (id === 'posStart') return 'Place the imported clips at the start of the Arrangement.';
   if (id === 'posCursor') return 'Place the imported clips at the Arrangement playhead.';
   if (id === 'import') return 'Split the ticked channels into audio files and add each as a new track, aligned, with Warp off.';
   if (id.indexOf(':mode') > 0) return 'Join this channel with the next one as a single stereo track, or split a stereo pair back into two.';
   if (id.indexOf(':box') > 0) return 'Tick to import this channel. Silent channels start unticked.';
   if (id.indexOf(':name') > 0) return 'Click to rename. The name is used for the track and the audio file.';
-  if (id.indexOf(':wave') > 0) return 'Click to hear this channel from that point, for up to 30 seconds. Click again to stop.';
+  if (id.indexOf(':wave') > 0) return 'Click to hear this channel from that point. Click again to stop.';
   return '';
 }
 
@@ -1110,12 +1227,7 @@ function wl_autotest(mode) {
     return;
   }
   if (mode === 'preview') {
-    previewAt(3, 0.4, 8);
-    return;
-  }
-  if (mode === 'previewtime') {
-    st.measureNext = true;
-    previewAt(3, 0.4, 2);
+    playFrom(3, st.info.duration * 0.4);
     return;
   }
   if (mode === 'paired') {

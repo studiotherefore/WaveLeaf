@@ -1,13 +1,16 @@
 'use strict';
 // Writes a short stereo WAV of one channel (or a left/right pair) from a given
 // point in a recording, for auditioning before import. Sample bytes are copied
-// unchanged; a mono channel is written to both sides so it plays centred.
+// unchanged; a mono channel is written to both sides so it plays centred. The device
+// only needs this for a recording that Live's player cannot play directly.
 const fs = require('fs');
 const path = require('path');
 const { inspect, WavError, FORMAT_FLOAT, FORMAT_PCM } = require('./wav');
 
-// options: { left, right (optional), startFraction (0..1), seconds, outPath }
-// Returns { path, startFrame, frames, seconds, startFraction, sampleRate }.
+const MAX_SECONDS = 30;
+
+// options: { left, right (optional), startFrame, frames, outPath }
+// Returns { path, startFrame, frames, seconds, sampleRate }; at most 30 seconds long.
 function preview(infoOrPath, options) {
   const info = typeof infoOrPath === 'string' ? inspect(infoOrPath) : infoOrPath;
   const f = info.format;
@@ -16,11 +19,9 @@ function preview(infoOrPath, options) {
   for (const c of [left, right]) {
     if (!Number.isInteger(c) || c < 1 || c > f.channels) throw new WavError('Channel ' + c + ' does not exist (the file has ' + f.channels + ' channels).');
   }
-  const fraction = Math.max(0, Math.min(1, Number(options.startFraction) || 0));
-  let startFrame = Math.floor(fraction * info.frames);
-  if (startFrame >= info.frames) startFrame = Math.max(0, info.frames - 1);
-  const wanted = Math.max(1, Math.round((options.seconds || 30) * f.sampleRate));
-  const frames = Math.min(wanted, info.frames - startFrame);
+  const startFrame = options.startFrame;
+  if (!Number.isInteger(startFrame) || startFrame < 0 || startFrame >= info.frames) throw new WavError('The range does not fit this recording.');
+  const frames = Math.max(1, Math.min(options.frames, info.frames - startFrame, MAX_SECONDS * f.sampleRate));
 
   const bps = f.bytesPerSample;
   const block = f.blockAlign;
@@ -74,7 +75,6 @@ function preview(infoOrPath, options) {
     startFrame,
     frames,
     seconds: frames / f.sampleRate,
-    startFraction: startFrame / info.frames,
     sampleRate: f.sampleRate,
   };
 }

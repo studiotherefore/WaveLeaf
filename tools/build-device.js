@@ -55,7 +55,7 @@ wire(dialog, 0, prepend, 0);
 wire(prepend, 0, node, 0);
 
 const ui = box({
-  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 3, outlettype: ['', '', ''],
+  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 4, outlettype: ['', '', '', ''],
   patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [0, 0, UI_W, H],
 });
 wire(node, 0, ui, 0);
@@ -76,15 +76,29 @@ boxes.unshift(dropBox);
 boxes.unshift(nameEdit);
 wire(nameEdit.box.id, 0, ui, 0);
 
-// Audition player: the jsui's third outlet drives it, it plays into the track,
-// and it reports back when playback ends.
-const player = obj('sfplay~ 2', 20, 400, 2, ['signal', 'signal', 'bang']);
-const playDone = obj('prepend wl_playdone', 20, 440, 1, ['']);
+// Player: plays the recording itself. The jsui's third outlet drives it. A matrix, driven by
+// the fourth, sends one channel or a pair into the track. The jsui gets back the position
+// (milliseconds in the file) and a bang when playback ends.
+const CH = 32; // as many as the interface lists
+const signals = (count) => new Array(count).fill('signal');
+const player = obj('sfplay~ ' + CH + ' 0 1', 20, 400, 2, signals(CH + 1).concat('bang')); // channels, default buffer, position outlet
+const matrix = obj('matrix~ ' + CH + ' 2 0.', 20, 440, CH, signals(2).concat('list'));
+const position = obj('snapshot~ 40', 300, 440, 2, ['float']);
+const playPos = obj('prepend wl_playpos', 300, 480, 1, ['']);
+const playDone = obj('prepend wl_playdone', 440, 480, 1, ['']);
+const control = obj('route matrix snap', 440, 400, 1, ['', '', '']);
 wire(ui, 2, player, 0);
-wire(player, 0, pout, 0);
-wire(player, 1, pout, 1);
-wire(player, 2, playDone, 0);
+for (let i = 0; i < CH; i++) wire(player, i, matrix, i);
+wire(matrix, 0, pout, 0);
+wire(matrix, 1, pout, 1);
+wire(player, CH, position, 0);
+wire(position, 0, playPos, 0);
+wire(playPos, 0, ui, 0);
+wire(player, CH + 1, playDone, 0);
 wire(playDone, 0, ui, 0);
+wire(ui, 3, control, 0);
+wire(control, 0, matrix, 0);
+wire(control, 1, position, 0);
 
 const patcher = {
   patcher: {

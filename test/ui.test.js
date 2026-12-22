@@ -14,7 +14,7 @@ function loaded(count, silent, options) {
 }
 function load(ui, count, silent, { checking = 0, pairs = [], warnings = [], ...info } = {}) {
   ui.send('wl_info', encodeURIComponent(JSON.stringify({
-    path: '/rec/Take 7.wav', fileName: 'Take 7.wav', channelCount: count, bits: 24, isFloat: 0, sampleRate: 48000,
+    path: '/rec/Take 7.wav', playPath: '/rec/Take 7.wav', fileName: 'Take 7.wav', channelCount: count, bits: 24, isFloat: 0, sampleRate: 48000,
     duration: 75, pairs, warnings, channels: span(1, count).map((i) => ({ index: i, name: 'Mic ' + i })), ...info,
   })));
   for (let c = 1; c <= Math.min(32, count); c++) ui.send('wl_wave', c, silent.includes(c) ? 0 : 0.5, ...new Array(96).fill(silent.includes(c) ? 0 : 200));
@@ -101,7 +101,7 @@ test('All and None change only the channels in the list', () => {
 test('only the first 32 of 40 channels are listed and imported', () => {
   const ui = loaded(40, [], { pairs: [{ left: 32, right: 33, name: 'Edge' }] });
   eq(listed(ui).length, 32);
-  assert.ok(shows(ui, 'Only the first 32 channels can be imported.'));
+  assert.ok(shows(ui, 'Only the first 32 can be imported.'));
   ui.clickOn('none');
   ui.clickOn('row1:box');
   assert.deepStrictEqual(plan(ui).channels, [1]);
@@ -173,4 +173,166 @@ test('a channel is called silent only once that is certain', () => {
   ui.send('wl_checked', 2, 3);
   eq(ui.texts().filter((t) => t === 'silent').length, 1);
   eq(ui.texts().filter((t) => t === 'quiet').length, 1);
+});
+
+// ---------- listening ----------
+
+const ON = 0.9999999; // full level, written so that Max receives a decimal number
+const waveX = (seconds, duration = 75) => 306 + (seconds / duration) * 290;
+function press(ui, ch, seconds) {
+  const { y } = ui.hit('row' + ch + ':wave');
+  ui.click(waveX(seconds), y);
+}
+// A loaded file with the player's messages so far put aside.
+function ready(count, silent, options) {
+  const ui = loaded(count, silent, options);
+  ui.player();
+  return ui;
+}
+const seeks = (messages) => messages.filter((m) => m[0] === 'seek');
+
+test('a file is opened in the player once, when it loads', () => {
+  const ui = loaded(6, []);
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 'open'), [['open', '/rec/Take 7.wav']]);
+  press(ui, 3, 37.5);
+  press(ui, 4, 10);
+  eq(ui.player().filter((m) => m[0] === 'open').length, 0);
+});
+
+test('a click plays that channel on both sides from that point to the end', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 37.5);
+  assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, ON, 10], ['matrix', 2, 1, ON, 10], ['snap', 1], ['seek', 37500, 75000]]);
+  assert.ok(shows(ui, 'Playing Mic 3'));
+});
+
+test('a pair plays left and right, and the channel before it is switched off', () => {
+  const ui = ready(6, [], { pairs: [{ left: 1, right: 2, name: 'Mix' }] });
+  press(ui, 3, 15);
+  ui.player();
+  press(ui, 1, 30);
+  const m = ui.player();
+  assert.deepStrictEqual(m.filter((x) => x[0] === 'matrix'), [['matrix', 2, 0, 0, 10], ['matrix', 2, 1, 0, 10], ['matrix', 0, 0, ON, 10], ['matrix', 1, 1, ON, 10]]);
+  assert.deepStrictEqual(seeks(m), [['seek', 30000, 75000]]);
+});
+
+test('the playhead follows the player, and only within what is playing', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.send('wl_playpos', 0);
+  eq(ui.ctx.st.play.at, 30);
+  ui.send('wl_playpos', 42000);
+  eq(ui.ctx.st.play.at, 42);
+  ui.send('wl_playpos', 12000);
+  eq(ui.ctx.st.play.at, 42);
+});
+
+test('an end signal straight after a new play belongs to the one before', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.wait(100);
+  ui.send('wl_playdone');
+  assert.ok(ui.ctx.st.play);
+  ui.send('wl_playpos', 30100);
+  ui.wait(100);
+  ui.send('wl_playdone');
+  eq(ui.ctx.st.play, null);
+});
+
+test('a play whose end signal was missed still ends', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 74);
+  ui.send('wl_playpos', 74500);
+  ui.wait(1300);
+  eq(ui.ctx.st.play, null);
+});
+
+test('the play button uses the first ticked channel, then the last one heard', () => {
+  const ui = ready(6, [1]);
+  ui.clickOn('play');
+  let m = ui.player();
+  assert.deepStrictEqual(seeks(m), [['seek', 0, 75000]]);
+  assert.deepStrictEqual(m[0], ['matrix', 1, 0, ON, 10]);
+  ui.clickOn('play');
+  assert.deepStrictEqual(ui.player().filter((x) => x[0] === 0), [[0]]);
+  eq(ui.ctx.st.play, null);
+  press(ui, 5, 20);
+  ui.clickOn('play');
+  ui.player();
+  ui.clickOn('play');
+  m = ui.player();
+  assert.ok(m.some((x) => x[0] === 'matrix' && x[1] === 4 && x[3] === ON));
+});
+
+test('the play button uses the first channel when none is ticked', () => {
+  const ui = ready(6, []);
+  ui.clickOn('none');
+  ui.clickOn('play');
+  assert.deepStrictEqual(ui.player()[0], ['matrix', 0, 0, ON, 10]);
+});
+
+test('listening stops on a second click, another file, an import, and re-pairing that channel', () => {
+  const stopped = (act) => {
+    const ui = ready(6, []);
+    press(ui, 3, 30);
+    ui.player();
+    act(ui);
+    eq(ui.ctx.st.play, null);
+    assert.ok(ui.player().some((m) => m[0] === 0));
+  };
+  stopped((ui) => press(ui, 3, 50));
+  stopped((ui) => load(ui, 4, []));
+  stopped((ui) => ui.clickOn('import'));
+  stopped((ui) => ui.clickOn('row3:mode'));
+  stopped((ui) => ui.clickOn('row2:mode')); // takes channel 3 as its right side
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.clickOn('row5:mode');
+  assert.ok(ui.ctx.st.play);
+});
+
+test('a file that does not move in the player is played from a temporary file instead', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.send('wl_playpos', 0);
+  ui.wait(400);
+  eq(ui.toNode('preview').length, 0);
+  ui.wait(200);
+  assert.deepStrictEqual(ui.toNode('preview'), [[3, 0, 30, 75]]);
+  ui.send('wl_playdone'); // from stopping the attempt that did not move
+  assert.ok(ui.ctx.st.play);
+  ui.player();
+  ui.send('wl_preview', 3, 30, 30, '/tmp/p', '1.wav');
+  assert.deepStrictEqual(ui.player(), [['matrix', 2, 0, 0, 10], ['matrix', 2, 1, 0, 10], ['matrix', 0, 0, ON, 10], ['matrix', 1, 1, ON, 10], ['snap', 1], ['open', '/tmp/p 1.wav'], ['seek', 0, 30000]]);
+  assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
+  ui.send('wl_playpos', 5000);
+  eq(ui.ctx.st.play.at, 35);
+  press(ui, 4, 70); // the file stays in this mode
+  assert.deepStrictEqual(ui.toNode('preview').pop(), [4, 0, 70, 75]);
+  ui.send('wl_preview', 4, 70, 5, '/tmp/p2.wav');
+  assert.ok(shows(ui, 'Playing Mic 4'));
+});
+
+test('a temporary file that arrives too late is not played', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.wait(600);
+  load(ui, 4, []);
+  ui.player();
+  ui.send('wl_preview', 3, 30, 30, '/tmp/p.wav');
+  eq(ui.player().length, 0);
+  eq(ui.ctx.st.play, null);
+});
+
+test('when the recording cannot be found the device stays usable and tries afresh next time', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.wait(600);
+  ui.send('wl_error', 'Cannot find Take 7.wav.');
+  eq(ui.ctx.st.play, null);
+  eq(ui.ctx.st.phase, 'idle');
+  assert.ok(shows(ui, 'Cannot find Take 7.wav.'));
+  ui.player();
+  press(ui, 3, 30);
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 'open' || m[0] === 'seek'), [['open', '/rec/Take 7.wav'], ['seek', 30000, 75000]]);
 });

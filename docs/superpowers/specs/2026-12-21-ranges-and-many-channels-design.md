@@ -125,7 +125,7 @@ To the right of Start and Playhead, in the space the status line uses now:
 
 ### More than 32 channels
 
-- Only the first 32 channels are listed and imported. The status line says `Only the first 32 channels can be imported.` (the file line already gives the count) **(call)**
+- Only the first 32 channels are listed and imported. The status line says `Only the first 32 can be imported.` (the file line already gives the count) **(call)**
 - This fixes a fault in the current device: channels above 32 are ticked but never shown, so they are imported without the user seeing them.
 
 ### Making the silence check trustworthy
@@ -168,7 +168,7 @@ These decide parts of the build. Use a throwaway device in an empty Set. It play
 - A `matrix~ 32 2` picks the channel or pair, with a ramp of about 10 ms so switching doesn't click.
 - Open the source once when a file loads, then `seek` for every play. Send `0` before opening another file: `open` alone does not stop the one playing. Read the position about 25 times a second with `snapshot~`, and draw the playhead from it.
 - Ignore a position outside the stretch being played; it belongs to the previous one. Do not treat the end signal from a stopped preview as the end of the new one. The current code ignores one that comes within 150 ms.
-- **Fallback:** every kind of file passed the trial, so all are played directly. If a direct play shows no movement within 500 ms, switch that file to temporary files. That is today's `preview.js` through the same player: at most 30 seconds, and if the range is longer the playhead stops there and the status line says `Preview limited to 30 seconds for this file.`
+- **Fallback:** every kind of file passed the trial, so all are played directly. If a direct play shows no movement within 500 ms, switch that file to temporary files. That is today's `preview.js` through the same player: at most 30 seconds, and if the range is longer the playhead stops there and the status line says `Limited to 30 seconds for this file.`
 
 ### Pieces
 

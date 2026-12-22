@@ -98,3 +98,22 @@ test('a check that cannot read the file ends without naming channels', async () 
   await handlers.inspect(file);
   assert.deepStrictEqual(await done, ['wl_checked']);
 });
+
+test('a temporary preview is made for the asked stretch', async () => {
+  sent.length = 0;
+  await handlers.inspect(path.join(tmp, 'small.wav')); // 2 channels, 10000 frames
+  assert.strictEqual(JSON.parse(decodeURIComponent(named('wl_info')[0][1])).playPath, path.join(tmp, 'small.wav'));
+  await handlers.preview(2, 0, 0.05, 0.15);
+  const [, channel, start, seconds, file] = named('wl_preview')[0];
+  assert.deepStrictEqual([channel, start, seconds], [2, 0.05, 0.1]);
+  assert.ok(fs.existsSync(file));
+});
+
+test('a recording that has gone is named in the error, for listening and for importing', async () => {
+  sent.length = 0;
+  await handlers.inspect(path.join(tmp, 'small.wav'));
+  fs.renameSync(path.join(tmp, 'small.wav'), path.join(tmp, 'moved.wav'));
+  await handlers.preview(1, 0, 0, 0.1);
+  await handlers.extract(encodeURIComponent(JSON.stringify({ path: path.join(tmp, 'small.wav'), channels: [1], pairs: [], names: {} })));
+  assert.deepStrictEqual(named('wl_error'), [['wl_error', 'Cannot find small.wav.'], ['wl_error', 'Cannot find small.wav.']]);
+});

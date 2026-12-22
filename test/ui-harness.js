@@ -11,6 +11,7 @@ function createUi() {
   const tasks = [];  // scheduled Tasks; run them with runTasks()
   let texts = [];    // what the last paint wrote: { text, x, y }
   let pen = [0, 0];
+  let now = 1e12;
 
   const drawing = {
     text_measure: (t) => [String(t).length * 4.5, 10],
@@ -35,12 +36,13 @@ function createUi() {
   class Task {
     constructor(fn, owner) { this.fn = fn; this.owner = owner; }
     schedule() { if (!tasks.includes(this)) tasks.push(this); }
-    repeat() { this.schedule(); }
+    repeat() { this.repeats = true; this.schedule(); }
     cancel() { const i = tasks.indexOf(this); if (i >= 0) tasks.splice(i, 1); }
   }
 
   const ctx = vm.createContext({
     mgraphics, Task,
+    Date: class { getTime() { return now; } },
     LiveAPI: class {},
     box: { rect: [0, 0, 664, 169], getboxattr: () => [0, 0, 664, 169], setboxattr: () => {} },
     max: { getcolor: () => undefined },
@@ -79,8 +81,16 @@ function createUi() {
     // channels whose rows are on screen
     visible: () => { paint(); return Array.from(ctx.hits).filter((h) => /^row\d+:box$/.test(h.id)).map((h) => parseInt(h.id.slice(3), 10)); },
     // everything sent to node.script under this name
+    // everything sent to the player, and to its channel matrix, since the last call
+    player: () => { const out = sent.filter((m) => m[0] >= 2).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (sent[i][0] >= 2) sent.splice(i, 1); return out; },
+    // moves the interface's clock forward
+    wait(ms) { now += ms; ui.runTasks(); },
     toNode: (name) => sent.filter((m) => m[0] === 0 && m[1] === name).map((m) => m.slice(2)),
-    runTasks() { tasks.splice(0).forEach((t) => t.fn.call(t.owner)); },
+    runTasks() {
+      const due = tasks.splice(0);
+      tasks.push(...due.filter((t) => t.repeats));
+      due.forEach((t) => t.fn.call(t.owner));
+    },
   };
   return ui;
 }
