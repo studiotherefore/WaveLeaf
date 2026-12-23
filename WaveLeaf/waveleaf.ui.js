@@ -1543,6 +1543,11 @@ resendTask.schedule(300);
 // DEV-AUTOTEST (see waveleaf.node.js)
 function wl_autotest(mode) {
   if (mode === 'manual') return;
+  if (mode === 'select') {
+    st.range = makeRange(Math.round(st.info.duration * 0.42), Math.round(st.info.duration * 0.865), st.info.duration);
+    mgraphics.redraw();
+    return;
+  }
   if (mode === 'edit') {
     beginEdit(3);
     return;

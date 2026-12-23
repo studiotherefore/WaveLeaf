@@ -68,7 +68,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 - Saving and reopening a Set.
 - Pointer shape over a range's edge, wheel direction and speed, and whether Live's device area scrolls along. The owner reported no trouble but was not asked about each.
 - The temporary-file preview in Live.
-- Track names from a real recorder file. The sample has no bext or iXML.
+- Track names from a real recorder file. The sample has no bext or iXML. Names and stereo pairs from iXML do show correctly in Live with the video's demo recording and a made-up 16-channel file.
 - Themes other than the owner's. Light themes matter most.
 - The Info View text.
 - More than 8 channels with a real recording; the test files were made up.
@@ -78,7 +78,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 ## Testing in Live: rules learned the hard way
 
 - **Ask before loading a device into the owner's Live Set or playing audio.** `open -g -a "Ableton Live 12 Suite" WaveLeaf/WaveLeaf.amxd` adds a device to whatever track is selected in whatever Set is open. This was done several times without asking and left test devices in a Set the owner was working in.
-- The self-test hook is how to drive the device without a mouse. Write `WaveLeaf/waveleaf.autotest.txt` (path on line 1, mode on line 2), load the device, then delete the file. `preview` and `rangepreview` play audio; `range` imports 0:18 to 0:47.
+- The self-test hook is how to drive the device without a mouse. Write `WaveLeaf/waveleaf.autotest.txt` (path on line 1, mode on line 2), load the device, then delete the file. `preview` and `rangepreview` play audio; `range` imports 0:18 to 0:47; `manual` only loads the file, and `select` also chooses a range, without sound or import (used for the README picture, with the video's demo recording).
 - Background clicks from the computer-use tools reach the device only sometimes, and stop working after a file dialog has been opened. Background typing never reaches it.
 - A device already loaded from the current folder reloads `waveleaf.ui.js` automatically when the file is saved, so interface changes can often be checked without loading another device. Changes to `waveleaf.node.js` or the patch need a fresh device.
 - If Live is not running, `open` launches it and the first open is lost. Open the device again once Live is up.
@@ -86,7 +86,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 
 ## Design decisions already made
 
-- Name: WaveLeaf. Icon: a leaf whose veins are waveform bars. Green is kept for audio and for the leaf. In the device the leaf moves for under two seconds when the engine is ready and with every new recording, a small version of the video's opening (`leafMark()` and `playLeaf()` in `waveleaf.ui.js`; the video sets `st.leaf` itself). Not yet looked at in Live.
+- Name: WaveLeaf. Icon: a leaf whose veins are waveform bars. Green is kept for audio and for the leaf. In the device the leaf moves for under two seconds when the engine is ready and with every new recording, a small version of the video's opening (`leafMark()` and `playLeaf()` in `waveleaf.ui.js`; the video sets `st.leaf` itself). Seen in Live on 23 December.
 - Device before extension, because the extension needs the beta.
 - Stereo control is a ring icon at the left of each row: one small ring for mono, two interlocking rings for stereo. A pair is one row.
 - Listen by clicking a waveform; bars turn white as they play. Drag to choose a range, which covers every channel. A click outside the range plays from there without changing it.
