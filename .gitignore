@@ -6,3 +6,9 @@ waveleaf.autotest.txt
 extension/dist/
 waveleaf-interface.jpg
 waveleaf-dialog.jpg
+video/out/
+# made with ElevenLabs, whose terms don't allow separate sound files to be published
+video/sound/sounds/
+video/sound/voices/
+video/sound/spare/
+__pycache__/

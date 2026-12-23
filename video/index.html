@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WaveLeaf video</title>
+<style>
+/* The captions, and the font Live draws the interface with: it belongs to Live, so it is read from there and never copied here */
+@font-face{font-family:"Inter Tight";font-weight:500;src:url("fonts/inter-tight-latin-500-normal.woff2")}
+@font-face{font-family:"Device";src:url("/ableton-sans.otf"),url("file:///Applications/Ableton%20Live%2012%20Suite.app/Contents/App-Resources/Max/Max.app/Contents/Resources/C74/fonts/AbletonSans-Medium.otf")}
+:root{color-scheme:dark}body{margin:0;background:#131514;color:#dfe3e0;font:500 15px "Inter Tight",-apple-system,sans-serif}main{max-width:1500px;margin:auto;padding:20px;box-sizing:border-box}canvas{width:100%;border-radius:8px;display:block}
+.bar{display:flex;gap:14px;align-items:center;margin-top:14px}.bar input{flex:1;accent-color:#c3e88d;min-width:0}button,select{font:inherit;color:inherit;background:#262a28;border:1px solid #3a403c;border-radius:6px;padding:7px 14px;min-width:76px}#time{font-variant-numeric:tabular-nums;min-width:92px;text-align:right}
+/* The texts: beside the video, or under it in a narrow window */
+main{display:grid;gap:24px;align-items:start}.film{position:sticky;top:0;background:#131514;padding:0 0 12px;z-index:1}.frame{position:relative}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 336px}.film{top:20px}.texts{max-height:calc(100vh - 40px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a403c transparent}.texts .head{position:sticky;top:0;z-index:1}}
+#here{position:absolute;border-radius:5px;pointer-events:none;box-shadow:0 0 0 1.5px #c3e88d;display:none}#here.over{box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;background:#131514;padding:0 8px 10px}
+h1{font-size:17px;font-weight:500;margin:0}#saved{font-size:13px;color:#98a19a;text-align:right}#saved.bad{color:#ffb1a3}
+h2{font-size:13px;font-weight:500;color:#98a19a;margin:20px 8px 4px}.head+h2{margin-top:2px}.note{font-size:13px;color:#98a19a;margin:0 8px 4px;line-height:1.4}
+.line{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:baseline;padding:6px 8px;border-radius:6px;cursor:text}
+.line:hover{background:#1d201e}.line.now{background:#232825}.line:focus-within{background:#232825;box-shadow:inset 0 0 0 1.5px #c3e88d}
+.line textarea{font:inherit;line-height:1.35;color:inherit;background:none;border:0;padding:0;margin:0;resize:none;outline:0;field-sizing:content;width:100%;min-height:1.35em;display:block;overflow:hidden}
+.line textarea::placeholder{color:#7f8881}.line span{font-size:12px;color:#7f8881;font-variant-numeric:tabular-nums}
+/* The script: each line with its voice; the settings show for the line that is open */
+.say{padding:7px 8px 8px;border-radius:6px;cursor:text}.say:hover{background:#1d201e}.say.now{background:#232825}.say.open{background:#232825;box-shadow:inset 0 0 0 1.5px #c3e88d}
+.say .who{display:flex;align-items:center;gap:7px;font-size:13px;color:#98a19a;margin-bottom:2px}.say .who b{font-weight:500;color:#c3e88d}.say .who .time{margin-left:auto;font-size:12px;color:#7f8881;font-variant-numeric:tabular-nums}
+.say .who button{min-width:0;width:26px;height:24px;padding:0;border:0;border-radius:5px;background:none;display:grid;place-items:center;color:#dfe3e0;cursor:pointer;margin:-2px -4px -2px 0}.say .who button:hover{background:#3a403c}.say .who button:disabled{opacity:.3;cursor:default}.say svg{width:12px;height:12px;fill:currentColor}
+.say textarea,.set input{font:inherit;color:inherit;background:none;border:0;outline:0;margin:0}.say textarea{line-height:1.35;padding:0;resize:none;field-sizing:content;width:100%;min-height:1.35em;display:block;overflow:hidden}.say textarea::placeholder,.set input::placeholder{color:#7f8881}
+.set{display:none;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:10px;font-size:13px;color:#98a19a;cursor:default}.say.open .set{display:grid}.set label,.set div{display:grid;gap:3px;min-width:0}
+.set input{box-sizing:border-box;width:100%;height:30px;padding:0 8px;background:#131514;border:1px solid #3a403c;border-radius:5px;color:#dfe3e0;font-size:14px;font-variant-numeric:tabular-nums}.set input:focus{border-color:#c3e88d}
+.two{display:flex!important;gap:0!important}.two button{flex:1;min-width:0;height:30px;padding:0;font-size:14px;border-radius:0;background:#131514;cursor:pointer}.two button:first-child{border-radius:5px 0 0 5px}.two button:last-child{border-radius:0 5px 5px 0;border-left:0}.two button[aria-pressed=true]{background:#c3e88d;border-color:#c3e88d;color:#1a1c1b}.two button:disabled{opacity:.4;cursor:default}
+.old{font-size:13px;line-height:1.4;color:#eebd7c;margin-top:5px;cursor:default}.old button{font-size:13px;min-width:0;padding:0;border:0;background:none;color:#dfe3e0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}[hidden]{display:none!important}
+.step{font-size:13px;color:#7f8881;padding:4px 8px}.sound{margin-top:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px;line-height:1.35;color:#eebd7c;padding:9px 10px;border-radius:6px;background:#2a2620}.sound button{min-width:0;padding:6px 11px;white-space:nowrap;color:#1a1c1b;background:#c3e88d;border-color:#c3e88d;cursor:pointer}.sound button:disabled{opacity:.6}h2.script{height:18px;line-height:18px;display:flex;justify-content:space-between}h2 .old{margin:0;line-height:18px}
+button:focus-visible{outline:2px solid #c3e88d;outline-offset:1px}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:0 4px}.names .line:first-child{grid-column:1/-1}.names span{display:none}
+</style></head><body>
+<script src="data.js"></script><script src="forest.js"></script><script src="timeline.js"></script><script src="scenes.js"></script><script src="device.js"></script><script src="features.js"></script><script src="editor.js"></script>
+<script>
+// Opened by hand: plays every scene in a loop. Opened by tools/render-video.js: sends every frame to it.
+function painter(w) {
+  var h = w * 9 / 16, c = document.createElement('canvas'), layer = document.createElement('canvas'), back = document.createElement('canvas');
+  c.width = layer.width = back.width = w; c.height = layer.height = back.height = h;
+  // The background is a dark gradient. A fixed, invisible grain keeps it from showing as bands in a video,
+  // and it darkens equally in red, green and blue, so the bands can't take on a tint either.
+  var b = back.getContext('2d'), im = b.createImageData(w, h), seed = 7, i = 0, y, x, k, n, v;
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff; n = (seed >> 12) % 1000 / 1000;
+    for (k = 0; k < 3; k++) { v = [43, 46, 44][k] - 17 * y / h; im.data[i++] = Math.floor(v + n); }
+    im.data[i++] = 255;
+  }
+  b.putImageData(im, 0, 0);
+  var g = layer.getContext('2d'), o = c.getContext('2d', { willReadFrequently: true });
+  return { canvas: c, ctx: o, h: h, paint: function (scene, t) {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(w / 640, 0, 0, w / 640, 0, 0);
+    g.save(); scene.draw(g, t); g.restore();
+    o.drawImage(back, 0, 0); o.drawImage(layer, 0, 0);
+  } };
+}
+// The words on the screen: text.json, and for the subtitles the script.
+var SCRIPT = [];
+function readTexts() {
+  return Promise.all(['text.json', 'sound/scene.json'].map(function (f) {
+    return fetch(f).then(function (r) { return r.text(); }).then(function (s) { try { return JSON.parse(s); } catch (e) { throw new Error(f + ' has a typing mistake, often a missing comma or quote.'); } });
+  })).then(function (d) {
+    WORDS = d[0]; SCRIPT = d[1].script;
+    FOREST.lines.forEach(function (l) { SCRIPT.forEach(function (s) { if (s.file === l.file) l.text = s.text; }); });
+  });
+}
+var q = new URLSearchParams(location.search), scene = SCENES[q.get('render')];
+var ready = Promise.all([document.fonts.load('10px "Device"').catch(function () {}), document.fonts.load('500 10px "Inter Tight"'),
+  readTexts()]).then(loadDevices);
+if (scene) ready.then(async function () {
+  var w = +q.get('width'), fps = +q.get('fps'), p = painter(w), n = +q.get('to');
+  for (var i = +q.get('from'); i < n; i++) {
+    p.paint(scene, i / fps);
+    await fetch('/frame', { method: 'POST', body: p.ctx.getImageData(0, 0, w, p.h).data });
+  }
+  await fetch('/done', { method: 'POST' });
+}).catch(function (e) { fetch('/failed', { method: 'POST', body: String(e && e.stack || e) }); });
+else ready.then(function () {
+  var main = document.body.appendChild(document.createElement('main')), film = main.appendChild(document.createElement('div')), frame = film.appendChild(document.createElement('div')), p = painter(1280), sound = new Audio(), playing = false, t = 0, last = 0, s;
+  film.className = 'film'; frame.className = 'frame'; frame.appendChild(p.canvas);
+  var bar = film.appendChild(document.createElement('div')); bar.className = 'bar';
+  bar.innerHTML = '<button id="play">Play</button><input id="pos" type="range" min="0" step="0.01" aria-label="Position"><span id="time"></span><select id="scene" aria-label="Scene"></select>';
+  var $ = function (id) { return document.getElementById(id); };
+  Object.keys(SCENES).forEach(function (k) { $('scene').add(new Option(k)); });
+  function choose() { s = SCENES[$('scene').value]; play(false); t = 0; $('pos').max = s.len; sound.src = s.sound ? 'out/' + s.sound : ''; }
+  function play(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; if (s.sound && on) { sound.currentTime = t; sound.play().catch(function () {}); } else sound.pause(); }
+  $('scene').onchange = choose;
+  $('play').onclick = function () { if (t >= s.len - 0.05) t = 0; play(!playing); };
+  $('pos').oninput = function () { t = +this.value; if (s.sound) sound.currentTime = t; };
+  choose(); t = Math.min(s.len, +q.get('t') || 0);
+  try { t = Math.min(s.len, JSON.parse(sessionStorage.again).t); } catch (e) { /* not opened again after making the sound */ }
+  var texts = editor(main, frame, p.canvas, function (at) { // stops at the moment a text is on the screen; null: where it is
+    if (at !== null && $('scene').value !== 'waveleaf') { $('scene').value = 'waveleaf'; choose(); }
+    play(false); if (at !== null) t = at;
+    return t;
+  });
+  (function tick(now) {
+    if (playing) { t = s.sound && !sound.paused ? sound.currentTime : t + Math.min(0.1, ((now || 0) - last) / 1000); if (t >= s.len) { t = s.len; play(false); } }
+    last = now || 0; TOUCH = []; p.paint(s, t); texts.shown(TOUCH, playing, $('scene').value === 'waveleaf' ? t : -1); $('pos').value = t; $('time').textContent = t.toFixed(1) + ' / ' + s.len.toFixed(1) + ' s';
+    requestAnimationFrame(tick);
+  })();
+}).catch(function (e) { document.body.textContent = String(e); });
+</script></body></html>

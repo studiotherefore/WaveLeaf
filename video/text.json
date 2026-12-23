@@ -1,0 +1,44 @@
+{
+  "captions": {
+    "drop":     "Drop in a multichannel recording.",
+    "opened":   "Import channel names or make your own.",
+    "listen":   "Click a channel to listen to it.",
+    "compare":  "It plays directly from the recording.",
+    "range":    "Drag to select the section you want.",
+    "import":   "Import just that section.",
+    "in sync":  "Every channel on its own track and in sync.",
+    "channels": "Up to 32 channels.",
+    "silent":   "Silent channels stay hidden."
+  },
+
+  "end card": {
+    "tagline":  "Multichannel recordings in Ableton Live",
+    "address":  "github.com/studiotherefore/WaveLeaf",
+    "price":    "Free and open source from Studio Therefore"
+  },
+
+  "names": {
+    "Forest S04T02.wav": "Field Recording_01.wav",
+    "Boom":              "Boom Mic",
+    "Lav Ana":           "Lav Anna",
+    "Lav Ben":           "Lav Ben",
+    "Room":              "Ambient"
+  },
+
+  "32 channels": {
+    "Market S12T05.wav": "Market S12T05.wav",
+    "Mix":               "Mix",
+    "Boom 1":            "Boom 1",
+    "Boom 2":            "Boom 2",
+    "Lav Ana":           "Lav Ana",
+    "Lav Ben":           "Lav Ben",
+    "Lav Cleo":          "Lav Cleo",
+    "Lav Dev":           "Lav Dev",
+    "Lav Eve":           "Lav Eve",
+    "Plant desk":        "Plant desk",
+    "Plant door":        "Plant door",
+    "Plant car":         "Plant car",
+    "Room":              "Room",
+    "Amb":               "Ambient"
+  }
+}

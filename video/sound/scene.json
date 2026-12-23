@@ -1,0 +1,25 @@
+{
+  "name": "Forest S04T02",
+  "scene": "4",
+  "take": "2",
+
+  "people": {
+    "Mixer": { "voice": "Michael P - Relaxed", "voice_id": "09Q5WDXY6C1dEES73mDk" },
+    "Ana":   { "voice": "WaveLeaf Female", "voice_id": "3Uc2bY3PQQdZbEAU8gWn", "track": "Lav Ana" },
+    "Ben":   { "voice": "therefore 1", "voice_id": "c4FapurQJfTUhtSS4gRt", "track": "Lav Ben" }
+  },
+
+  "script": [
+    { "file": "01 Mixer", "pause": 1.0, "level": -18, "text": "Sound's rolling. Scene four, take two." },
+    { "file": "02 Ana",   "pause": 1.3, "level": -18, "text": "[apologetic] Sorry, wait, that's my jacket.", "with": "jacket" },
+    { "file": "03 Ana",   "pause": 0.9, "level": -20, "text": "Okay. Okay, now." },
+    { "sound": "footsteps", "pause": 0.5 },
+    { "file": "04 Ana",   "pause": 0.6, "level": -18, "text": "[warmly] Listen... can you hear that? ", "range": "start", "video": "listen" },
+    { "file": "05 Ben",   "pause": 2.8, "level": -20, "text": "[quietly] I don’t hear anything." },
+    { "file": "06 Ana",   "pause": 1.0, "level": -19, "text": "[softly] Right. It’s just us, the wind, and the leaves. ", "then": "wind", "video": "compare" },
+    { "file": "07 Ben",   "pause": 2.1, "level": -23, "text": "[softly] Yeah..." },
+    { "file": "08 Ben",   "pause": 0.6, "level": -18, "text": "How long have you been coming here?" },
+    { "file": "09 Ana",   "pause": 1.3, "level": -19, "text": "Forever, and always...", "range": "end" },
+    { "file": "10 Mixer", "pause": 2.2, "level": -18, "text": "And cut. [pleased] We got it." }
+  ]
+}
