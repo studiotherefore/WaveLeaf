@@ -8,7 +8,11 @@ Import multichannel (poly) WAV files into Ableton Live as separate, aligned trac
 
 ## Install
 
-Copy the whole `WaveLeaf` folder (not just the `.amxd`) somewhere permanent, for example `~/Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect/WaveLeaf/`. The device needs the files beside it.
+1. Download **`WaveLeaf-0.1.0.zip`** from the [latest release](https://github.com/studiotherefore/WaveLeaf/releases/latest) and unzip it.
+2. Move the whole `WaveLeaf` folder into your User Library, for example into `Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`. Keep its files together: the device needs the ones beside it.
+3. In Live's browser, open **Max for Live**, find **WaveLeaf** and drag it onto a track.
+
+To update, replace the folder with the new one.
 
 Requires Live 12 Suite (or Standard with Max for Live). Built and tested on one machine: macOS on Apple Silicon, Live 12.4.17 with Max 9.1.5. It has not been run on Windows, on other Live versions, or on the Live 13 beta.
 
@@ -16,7 +20,7 @@ The device takes its colours from Live's theme, so it follows whichever theme yo
 
 ## Use
 
-1. Drag `WaveLeaf.amxd` onto any track. Audio passes through it untouched.
+1. Drag WaveLeaf onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
 3. Click a channel's waveform to hear it from that point through the track the device is on; click it again to stop. It plays straight from the recording, for as long as you like, and a stereo pair plays in stereo. The ▶ button plays the last channel you listened to.
 4. To import only part of the recording, drag across any waveform. The range covers every channel. Drag its edges to change it, click its start or end time in the bottom row to type one (`47`, `1:02.5` or `1:02:18`), or click **Clear** to go back to the whole recording. With a range set, ▶ and clicks inside it play up to its end.
@@ -64,7 +68,8 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 
 - `node --test test/*.test.js` runs the tests (build the extension first).
 - `node tools/build-device.js` regenerates `WaveLeaf/WaveLeaf.amxd` from code.
-- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and a mode on line 2, then load the device. Modes: none (import everything), `manual` (load only), `paired`, `edit`, `stereo`, `renamed`, `range` (import 0:18 to 0:47), `preview` and `rangepreview`. The last two play audio. Delete the file afterwards.
+- `node tools/build-release.js` packs the download into `release/`. The version comes from `extension/manifest.json`.
+- Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and a mode on line 2, then load the device. Modes: none (import everything), `manual` (load only), `paired`, `edit`, `stereo`, `renamed`, `select` (load and choose a range), `range` (import 0:18 to 0:47), `preview` and `rangepreview`. The last two play audio. Delete the file afterwards.
 - `docs/HANDOFF.md` describes the architecture, what is verified, and what is next.
 
 ## Icon
@@ -81,7 +86,6 @@ The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF
 
 ## Known limits
 
-- The device has no download yet; copy the folder from this repository.
 - The extension dialog uses Live 12's default dark colours and does not follow a custom theme.
 - Previews and ranges are in the device only, not the extension.
 - A recording that Live's player cannot open is previewed from a temporary file, 30 seconds at a time. The same happens for one click if the recording is slow to start, for example on a disk that was asleep.
