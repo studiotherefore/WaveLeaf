@@ -15,11 +15,10 @@
     { "file": "03 Ana",   "pause": 0.9, "level": -20, "text": "Okay. Okay, now." },
     { "sound": "footsteps", "pause": 0.5 },
     { "file": "04 Ana",   "pause": 0.6, "level": -18, "text": "[warmly] Listen... can you hear that? ", "range": "start", "video": "listen" },
-    { "file": "05 Ben",   "pause": 2.8, "level": -20, "text": "[quietly] I don’t hear anything." },
+    { "file": "05 Ben",   "pause": 2.8, "level": -28, "text": "[quietly] I don’t hear anything." },
     { "file": "06 Ana",   "pause": 1.0, "level": -19, "text": "[softly] Right. It’s just us, the wind, and the leaves. ", "then": "wind", "video": "compare" },
     { "file": "07 Ben",   "pause": 2.1, "level": -23, "text": "[softly] Yeah..." },
-    { "file": "08 Ben",   "pause": 0.6, "level": -18, "text": "How long have you been coming here?" },
-    { "file": "09 Ana",   "pause": 1.3, "level": -19, "text": "Forever, and always...", "range": "end" },
+    { "sound": "leaves", "pause": 5.5, "range": "end" },
     { "file": "10 Mixer", "pause": 2.2, "level": -18, "text": "And cut. [pleased] We got it." }
   ]
 }

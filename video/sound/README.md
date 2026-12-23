@@ -46,6 +46,7 @@ In `scene.json`, `pause` is the silence before a line in seconds, and `level` is
 - Add or delete a row in `script`. The file name is a number and the person's name: `06b Ben`.
 - A new person goes under `people`. With a `track` they get their own microphone track; without one they stand further off, like the mixer.
 - `"range": "start"` and `"range": "end"` mark the part the video selects.
+- `{ "sound": "leaves", "pause": 5.5 }` leaves 5.5 seconds in which nobody speaks. The video needs about that much after the last line, for its last scenes.
 - `"video": "listen"` marks the line heard through one person's own microphone, and `"video": "compare"` the line heard through the room microphones.
 
 ## In ElevenLabs

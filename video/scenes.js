@@ -115,13 +115,24 @@ function opening(g, t) {
   g.restore();
   name(g, left + leafW + gap, 180 + CAP / 2, 1, t, 3.95);
 }
+// How the bars of the leaf move on the end card, 20 values a second, 0 to 1. Once the loudness of a spoken line,
+// kept because the owner took the line out and wanted the movement to stay.
+var LEAF_MOVES = [
+  0.43, 0.43, 0.45, 0.4, 0.42, 0.41, 0.42, 0.41, 0.43, 0.42, 0.41, 0.37, 0.38, 0.41, 0.37, 0.37, 0.39, 0.37, 0.38, 0.4,
+  0.37, 0.36, 0.36, 0.38, 0.36, 0.37, 0.34, 0.35, 0.35, 0.35, 0.35, 0.35, 0.33, 0.32, 0.35, 0.35, 0.35, 0.36, 0.35, 0.35,
+  0.35, 0.34, 0.33, 0.34, 0.34, 0.34, 0.33, 0.32, 0.34, 0.35, 0.32, 0.31, 0.33, 0.33, 0.35, 0.34, 0.32, 0.33, 0.33, 0.32,
+  0.33, 0.33, 0.32, 0.34, 0.33, 0.32, 0.38, 0.7, 1, 1, 1, 0.88, 0.81, 0.86, 1, 0.96, 0.73, 1, 1, 0.7,
+  0.96, 0.89, 0.75, 0.57, 0.66, 1, 0.9, 0.78, 0.87, 0.56, 0.45, 0.58, 0.46, 0.4, 0.35, 0.28, 0.31, 0.29, 0.27, 0.27,
+  0.27, 0.29, 0.26, 0.28, 0.29, 0.28, 0.26, 0.27, 0.29, 0.28, 0.28, 0.28, 0.28, 0.27, 0.27, 0.37, 0.28, 0.3, 0.46, 0.36,
+  0.47, 0.32, 0.29, 0.58, 0.47, 0.36, 0.33, 0.3, 0.27, 0.26
+];
 function ending(g, t) {
-  var rest = ease(t, 4.3, 5.7); // the sound fades and the leaf comes to rest as the icon
+  var rest = ease(t, 4.3, 5.7); // the leaf comes to rest as the icon
   g.save();
   stage(g, 320, 97, 0.27, 1);
   g.rotate(Math.sin(t * 1.3) * 1.8 * DEG * (1 - rest));
   for (var i = 0; i < N; i++) {
-    var a = 0.05 + Math.abs(i - 4) * 0.05, l = level(0.25 + t - Math.abs(i - 4) * 0.05, FOREST.end);
+    var a = 0.05 + Math.abs(i - 4) * 0.05, l = level(0.25 + t - Math.abs(i - 4) * 0.05, LEAF_MOVES);
     var open = out(t, a, a + 0.6);
     bar(g, X[i], H[i] * mix(0.5 + 0.58 * l, 1, rest) * open, BW * Math.min(1, open * 2), mixc(mixc(green(i), [40,60,46], 0.22 * (1 - rest)), green(i), l), Math.min(1, open * 2));
   }

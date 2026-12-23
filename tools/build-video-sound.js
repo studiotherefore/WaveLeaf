@@ -1,6 +1,6 @@
 'use strict';
 // Builds the video's soundtrack from the demo recording, and video/forest.js, which holds what
-// the scenes draw of it: waveforms, spoken lines, range and the loudness under the end card.
+// the scenes draw of it: waveforms, spoken lines and the range.
 // Run: node tools/build-video-sound.js   (after python3 video/sound/make-scene.py; needs ffmpeg)
 const fs = require('fs');
 const path = require('path');
@@ -65,11 +65,11 @@ const birds = load(path.join(VIDEO, 'sound', 'sounds', 'birds.mp3'), 2);
 const even = 1 / Math.sqrt(birds.reduce((e, v) => e + v * v, 0) / birds.length); // to an average level of 0 dB
 const bird = (i) => { const k = (i % (birds.length / 2)) * 2; return [birds[k] * even, birds[k + 1] * even]; };
 
-add(bird, 0, CUT.listen - 0.15, 1, db(-38), 2.0, 1.6);                                              // birds under the opening
+add(bird, 0, CUT.listen - 0.15, 1, db(-38), 2.5, 1.6);                                              // birds under the opening
 add((i) => { const v = val(i, lav); return [v, v]; }, CUT.listen, CUT.compare, CUT.listenFrom, db(0), 0.02, 0.03);
 add((i) => [val(i, room[0]), val(i, room[1])], CUT.compare, CUT.stop, CUT.compareFrom, db(9), 0.02, 0.05);
 add(bird, CUT.stop + 0.5, CUT.play + 0.5, 12, db(-42), 1.6, 0.6);                                   // and, fainter, while the range is chosen
-add((i) => [mix[i * 2] || 0, mix[i * 2 + 1] || 0], CUT.play, CUT.length, FOREST.range.start, 1, 0.05, 1.3); // everything together
+add((i) => [mix[i * 2] || 0, mix[i * 2 + 1] || 0], CUT.play, CUT.length, FOREST.range.start, 1, 0.05, 1.0); // everything together
 
 // Small sounds for the clicks: a short, soft tap.
 let seed = 5;
@@ -96,17 +96,6 @@ const heard = Number(ffmpeg([...raw, '-af', 'ebur128', '-f', 'null', '-']).stder
 const sound = path.join(OUT, 'soundtrack.wav');
 ffmpeg(['-v', 'error', '-y', ...raw, '-af', `volume=${TARGET - heard}dB,alimiter=limit=0.84:level=0:attack=3:release=80`, '-ar', String(SR), '-c:a', 'pcm_s24le', sound]);
 fs.unlinkSync(unmixed);
-
-// ---- loudness under the end card, 20 values a second, 0 to 1 ----
-const step = SR / 20, levels = [];
-for (let k = 0; k < 20 * 6 + 10; k++) {
-  const from = Math.round((FOREST.range.start + CUT.end - CUT.play - 0.25) * SR) + k * step;
-  let e = 0;
-  for (let i = 0; i < step; i++) e += (mix[(from + i) * 2] || 0) ** 2;
-  levels.push(Math.sqrt(e / step));
-}
-const top = levels.slice().sort((a, b) => a - b)[Math.floor(levels.length * 0.95)];
-FOREST.end = levels.map((v) => Number(Math.min(1, Math.pow(v / top, 0.6)).toFixed(2)));
 
 fs.writeFileSync(path.join(VIDEO, 'forest.js'), '// Written by tools/build-video-sound.js from the demo recording. Do not edit.\nvar FOREST = ' + JSON.stringify(FOREST) + ';\n');
 console.log(`Wrote video/forest.js and video/out/soundtrack.wav (${CUT.length.toFixed(1)} s, was ${heard} LUFS, now ${TARGET})`);

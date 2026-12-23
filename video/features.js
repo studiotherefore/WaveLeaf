@@ -231,7 +231,7 @@ function features(g, t) {
   // ---- drop ----
   var box0 = at(WHOLE, 46, 84);
   if (t < c.drop + 1.2) {
-    var arrive = ease(t, 7.55, c.drop - 0.25), fx = mix(560, box0[0], arrive), fy = mix(392, box0[1], arrive) - 46 * Math.sin(Math.PI * arrive), into = ease(t, c.drop, c.drop + 0.28);
+    var arrive = ease(t, 7.9, c.arrive), fx = mix(560, box0[0], arrive), fy = mix(392, box0[1], arrive) - 46 * Math.sin(Math.PI * arrive), into = ease(t, c.drop, c.drop + 0.28);
     ring(g, t, c.drop, box0[0], box0[1]);
     fileChip(g, fx, fy, 1 - 0.75 * into, 1 - into);
     pointer(g, fx + 4 + 30 * ease(t, c.drop + 0.3, c.drop + 1.1), fy - 2 + 40 * ease(t, c.drop + 0.3, c.drop + 1.1), 1 - into, 1 - ease(t, c.drop + 0.6, c.drop + 1.1));

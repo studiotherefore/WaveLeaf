@@ -101,6 +101,10 @@ for entry in SCENE['script']:
         walks.append(now)
         now += steps_in.shape[1] / SR
         continue
+    if 'file' not in entry:     # nobody speaks: the leaves, for as long as the pause
+        if entry.get('range') == 'end':
+            span['to'] = now + 0.4
+        continue
     who = entry['file'].split(' ', 1)[1]
     if who not in PEOPLE:
         raise SystemExit('"%s": there is nobody called %s under "people".' % (entry['file'], who))
