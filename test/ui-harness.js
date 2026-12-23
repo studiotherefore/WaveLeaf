@@ -10,12 +10,15 @@ function createUi() {
   const sent = [];   // outlet calls: [outlet, ...args]
   const tasks = [];  // scheduled Tasks; run them with runTasks()
   let texts = [];    // what the last paint wrote: { text, x, y }
-  let pen = [0, 0];
+  let lines = [];    // the straight lines it drew: { from, to, color }
+  let pen = [0, 0], ink = [0, 0, 0, 1];
   let now = 1e12;
 
   const drawing = {
     text_measure: (t) => [String(t).length * 4.5, 10],
+    set_source_rgba: (...c) => { ink = c; },
     move_to: (x, y) => { pen = [x, y]; },
+    line_to: (x, y) => { lines.push({ from: pen, to: [x, y], color: ink }); pen = [x, y]; },
     show_text: (t) => { texts.push({ text: String(t), x: pen[0], y: pen[1] }); },
   };
   const mgraphics = new Proxy(drawing, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true });
@@ -45,7 +48,7 @@ function createUi() {
     Date: class { getTime() { return now; } },
     LiveAPI: class { constructor() { if (ui.liveFails) throw new Error('Live said no'); } },
     box: { rect: [0, 0, 664, 169], getboxattr: () => [0, 0, 664, 169], setboxattr: () => {} },
-    max: { getcolor: () => undefined },
+    max: { getcolor: (id) => ui.theme[id] },
     patcher: { getnamed: () => editor },
     outlet: (n, ...args) => { sent.push([n, ...args.flat()]); },
     arrayfromargs: (args) => Array.from(args),
@@ -55,9 +58,10 @@ function createUi() {
   });
   vm.runInContext(fs.readFileSync(path.join(dir, 'waveleaf.ui.js'), 'utf8'), ctx, { filename: 'waveleaf.ui.js' });
 
-  const paint = () => { texts = []; ctx.paint(); };
+  const paint = () => { texts = []; lines = []; ctx.paint(); };
   const ui = {
     ctx, sent, editor,
+    theme: {},       // Live's colours by name; the interface's own where there is none
     send: (name, ...args) => ctx[name](...args),
     // Centre of a clickable area in a fresh drawing, or null.
     hit(id) {
@@ -79,6 +83,8 @@ function createUi() {
       points.slice(1).forEach((p, i) => ctx.ondrag && ctx.ondrag(...p, i === points.length - 2 ? 0 : 1));
     },
     texts: () => { paint(); return texts.map((t) => t.text); },
+    // the lines of the leaf in the file column: its bars, the gap along the middle, and the stem
+    leaf: () => { paint(); return lines.filter((l) => l.from[0] < 104 && l.to[0] < 104 && l.from[1] < 90); },
     // channels whose rows are on screen
     visible: () => { paint(); return Array.from(ctx.hits).filter((h) => /^row\d+:box$/.test(h.id)).map((h) => parseInt(h.id.slice(3), 10)); },
     // everything sent to node.script under this name

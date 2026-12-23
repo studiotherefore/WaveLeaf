@@ -767,3 +767,82 @@ test('a range changed while the player lets go of a file counts for the start th
   ui.runTasks();
   assert.deepStrictEqual(orders(ui), [['open', '/rec/Take 7.wav'], ['seek', 20000, 40000]]);
 });
+
+test('the channel numbers of any pair fit between the checkbox and the name', () => {
+  const c = createUi().ctx.cell(0);
+  const widest = 25.3; // "13·14" or "31·32" in Ableton Sans Medium at 9.5, measured with the font itself
+  const box = c.boxX + 9;
+  assert.ok(c.numRight - widest >= box + 4, `the number starts ${(c.numRight - widest - box).toFixed(1)} px after the checkbox`);
+  assert.ok(c.nameX - c.numRight >= 8, 'the name keeps its distance');
+  assert.ok(c.nameX + c.nameW <= c.waveX - 8, 'the name ends before the waveform');
+});
+
+// ---------- the leaf in the file column ----------
+
+const isGreen = (l) => l.color[1] > l.color[0] + 0.1 && l.color[1] > l.color[2] + 0.1;
+const isGrey = (l) => Math.max(...l.color.slice(0, 3)) - Math.min(...l.color.slice(0, 3)) < 0.01;
+const upright = (l) => Math.abs(l.from[0] - l.to[0]) < 0.01;
+const tilted = (l) => Math.abs(Math.abs(l.from[0] - l.to[0]) - Math.abs(l.from[1] - l.to[1])) < 0.01;
+const bars = (ui) => ui.leaf().slice(0, 7);
+
+test('the leaf waits as a grey waveform until the engine is ready', () => {
+  const ui = createUi();
+  eq(ui.leaf().length, 7);
+  assert.ok(bars(ui).every((l) => upright(l) && isGrey(l)));
+  ui.wait(3000);
+  assert.ok(bars(ui).every(isGrey));
+});
+
+test('then green runs through it from left to right, and it becomes the leaf', () => {
+  const ui = createUi();
+  ui.send('wl_ready');
+  ui.wait(300);
+  const half = bars(ui);
+  assert.ok(isGreen(half[0]) && !isGreen(half[6]) && half.every(upright));
+  ui.wait(1500);
+  assert.ok(bars(ui).every((l) => isGreen(l) && tilted(l)));
+  eq(ui.leaf().length, 9); // with the gap along the middle, and the stem
+  eq(ui.ctx.leafTask, null);
+});
+
+test('the leaf stays green with and without a recording', () => {
+  const ui = createUi();
+  ui.send('wl_ready');
+  ui.wait(2000);
+  const empty = ui.leaf();
+  load(ui, 4, []);
+  ui.wait(3000);
+  assert.deepStrictEqual(ui.leaf(), empty);
+});
+
+test('each new recording plays the leaf again, but does not restart one that is moving', () => {
+  const ui = createUi();
+  ui.send('wl_ready');
+  ui.wait(300);
+  const before = ui.ctx.st.leaf;
+  load(ui, 4, []); // a saved Set brings its recording back at once
+  assert.ok(ui.ctx.st.leaf >= before);
+  ui.wait(2000);
+  load(ui, 4, []);
+  assert.ok(bars(ui).every(upright));
+  ui.wait(2000);
+  assert.ok(bars(ui).every(tilted));
+  eq(ui.ctx.leafTask, null);
+});
+
+test('a leaf held up by Live goes straight to its end', () => {
+  const ui = createUi();
+  ui.send('wl_ready');
+  ui.stall(9000);
+  assert.ok(bars(ui).every((l) => isGreen(l) && tilted(l)));
+  eq(ui.ctx.leafTask, null);
+});
+
+test('on a light theme the leaf is a darker green', () => {
+  const ui = createUi();
+  ui.send('wl_ready');
+  ui.wait(2000);
+  const dark = bars(ui);
+  ui.theme.live_lcd_bg = [0.85, 0.85, 0.85, 1];
+  bars(ui).forEach((l, i) => assert.ok(isGreen(l) && l.color[1] < dark[i].color[1] && l.color[1] < 0.7));
+});

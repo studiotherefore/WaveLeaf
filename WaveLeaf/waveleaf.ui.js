@@ -47,6 +47,9 @@ var C = {
   played: [0.96, 0.98, 0.96, 1]        // already heard: white, or the text colour on a light theme
 };
 var WHITE = C.played;
+// The leaf's own greens, from its stem to its tip, as in the app icon; darker on a light theme.
+var LEAF = [[0.373, 0.682, 0.431, 1], [0.765, 0.91, 0.553, 1]];
+var LEAF_ON_LIGHT = [[0.16, 0.42, 0.24, 1], [0.33, 0.62, 0.3, 1]];
 C.waveOff = C.faint;
 
 function themeColor(id, fallback) {
@@ -79,11 +82,13 @@ function loadTheme() {
   C.faint = mix(C.panel, C.text, 0.34);
   C.waveOff = C.faint;
   // white marks what has been heard; on a light theme it would vanish
-  C.played = C.panel[0] + C.panel[1] + C.panel[2] > 1.5 ? C.text : WHITE;
+  C.light = C.panel[0] + C.panel[1] + C.panel[2] > 1.5;
+  C.played = C.light ? C.text : WHITE;
 }
 
 var st = {
   ready: false,
+  leaf: 0,        // seconds into the leaf's movement: 0 a grey waveform, LEAF_LENGTH the leaf at rest
   info: null,
   sel: [],        // sel[i] true if channel i+1 is selected
   pairs: {},      // pairs[left] = right
@@ -130,6 +135,7 @@ var startTask = null;    // a start that waits for the player to let go of the l
 // ---------- messages from node.script ----------
 
 function wl_ready() {
+  if (!st.ready) playLeaf(0);
   st.ready = true;
   if (!st.info) setStatus('', 'dim');
 }
@@ -169,6 +175,7 @@ function wl_info(text) {
   if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' can be imported.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
   else setStatus(HINT, 'dim');
+  playLeaf(LEAF_FROM);
 }
 
 // wl_wave <channel> <peak> <level 0..255> ...
@@ -304,10 +311,10 @@ function slotOf(ch) {
   return -1;
 }
 
-// Positions within the row drawn in a slot.
+// Positions within the row drawn in a slot. The numbers have room for a pair such as 13 and 14 (25 px).
 function cell(slot) {
   return {
-    y: GRID_Y + slot * ROW_H, iconX: LEFT + 4, boxX: LEFT + 23, numRight: LEFT + 54, nameX: LEFT + 62, nameW: 132,
+    y: GRID_Y + slot * ROW_H, iconX: LEFT + 4, boxX: LEFT + 23, numRight: LEFT + 62, nameX: LEFT + 70, nameW: 124,
     waveX: WAVE_X, waveW: WAVE_W, dbRight: LEVEL_RIGHT
   };
 }
@@ -985,42 +992,78 @@ function button(id, text, x, y, w, h, fn, kind, enabled) {
   label(text, x + (w - tw) / 2, y + h / 2 + 3.5, !live ? C.ctlOff : (kind === 'on' ? C.ctlOnFg : C.ctlFg));
 }
 
+// The leaf moves when the device is ready and with every new recording, like the opening of the
+// introduction video: a grey waveform, green running through it, and its bars becoming the leaf.
+var LEAF_FROM = -0.25;   // the bars of the waveform rise
+var LEAF_LENGTH = 1.6;
+var LEAF_WAVE = [0.34, 0.66, 0.42, 0.9, 0.52, 0.74, 0.3]; // the waveform's bars, as parts of the leaf's half width
+var leafTask = null;
+
+function playLeaf(from) {
+  if (leafTask) return; // already moving
+  var began = clock();
+  st.leaf = from;
+  leafTask = new Task(function () {
+    st.leaf = Math.min(LEAF_LENGTH, from + (clock() - began) / 1000);
+    if (st.leaf >= LEAF_LENGTH) {
+      leafTask.cancel();
+      leafTask = null;
+    }
+    mgraphics.redraw();
+  }, this);
+  leafTask.interval = 33;
+  leafTask.repeat();
+}
+
+// How far t is between a and b, from 0 to 1, starting and ending gently.
+function eased(t, a, b) {
+  var v = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return v * v * (3 - 2 * v);
+}
+
 // The WaveLeaf mark, as in the app icon: waveform bars whose lengths trace a leaf,
 // split by a midrib, with a short stem. Centred on (cx, cy) within a size x size box.
-function leafMark(cx, cy, size, c, bg, bars) {
+// t: seconds into its movement.
+function leafMark(cx, cy, size, bg, t) {
   var g = mgraphics;
+  var greens = C.light ? LEAF_ON_LIGHT : LEAF;
+  var bars = LEAF_WAVE.length;
   var k = size / 640;
   var axis = 540 * k;
   var half = 196 * k;
   var bw = Math.max(1.2, (axis / bars) * 0.62);
-  var d = 0.7071; // the leaf points up and to the right
-  cx += 14 * k * d;
-  cy -= 14 * k * d;
-  function at(along, across) {
-    return [cx + d * along + d * across, cy - d * along + d * across];
-  }
-  function seg(a, b) {
-    g.move_to(a[0], a[1]);
-    g.line_to(b[0], b[1]);
+  var turn = eased(t, 0.75, 1.4);
+  var dx = Math.cos(Math.PI / 4 * turn); // the leaf points up and to the right
+  var dy = Math.sin(Math.PI / 4 * turn);
+  cx += 14 * k * dy;
+  cy -= 14 * k * dy;
+  function seg(along1, across1, along2, across2) {
+    g.move_to(cx + dx * along1 + dy * across1, cy - dy * along1 + dx * across1);
+    g.line_to(cx + dx * along2 + dy * across2, cy - dy * along2 + dx * across2);
+    g.stroke();
   }
   try { g.set_line_cap('round'); } catch (e) {}
-  color(c);
   g.set_line_width(bw);
+  var up = eased(t, LEAF_FROM, 0);
   for (var i = 0; i < bars; i++) {
-    var t = (i + 0.5) / bars;
-    var h = Math.max(0.01, half * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.9) - bw / 2);
-    var x = -axis / 2 + t * axis;
-    seg(at(x, -h), at(x, h));
+    var u = (i + 0.5) / bars;
+    var grown = eased(t, 0.7 + i * 0.03, 1.2 + i * 0.03);
+    var part = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.72)), 0.9);
+    var h = Math.max(0.01, half * (LEAF_WAVE[i] * up * (1 - grown) + part * grown) - bw / 2);
+    var x = -axis / 2 + u * axis;
+    var lit = eased(t, 0.05 + i * 0.08, 0.2 + i * 0.08);
+    color(mix(C.dim, mix(greens[0], greens[1], u), lit));
+    seg(x, -h, x, h);
   }
-  g.stroke();
-  color(bg);
-  g.set_line_width(Math.max(1, 15 * k));
-  seg(at(-axis / 2 - 4 * k, 0), at(axis / 2 - 110 * k, 0));
-  g.stroke();
-  color(c);
-  g.set_line_width(Math.max(1.2, 22 * k));
-  seg(at(-axis / 2 - 92 * k, 0), at(-axis / 2 - 40 * k, 0));
-  g.stroke();
+  var gap = eased(t, 1.2, 1.5);
+  if (gap > 0) {
+    color(bg);
+    g.set_line_width(Math.max(1, 15 * k) * gap);
+    seg(-axis / 2 - 4 * k, 0, axis / 2 - 110 * k, 0);
+    color(greens[0]);
+    g.set_line_width(Math.max(1.2, 22 * k) * gap);
+    seg(-axis / 2 - (40 + 52 * gap) * k, 0, -axis / 2 - 40 * k, 0);
+  }
   try { g.set_line_cap('butt'); } catch (e) {}
 }
 
@@ -1109,7 +1152,7 @@ function drawFileColumn(H, idle) {
   color(C.panel);
   g.rectangle_rounded(x, y, w, h, 3, 3);
   g.fill();
-  leafMark(x + w / 2, y + 40, 40, st.info ? C.wave : C.dim, C.panel, 7);
+  leafMark(x + w / 2, y + 40, 40, C.panel, st.leaf);
   var a = st.info ? 'Drop another' : 'Drop a';
   var b = st.info ? 'WAV here' : 'multichannel WAV';
   label(a, x + (w - g.text_measure(a)[0]) / 2, y + 74, C.dim);
