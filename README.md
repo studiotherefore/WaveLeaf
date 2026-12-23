@@ -74,6 +74,7 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 - `node tools/build-device.js` regenerates `WaveLeaf/WaveLeaf.amxd` from code.
 - `node tools/build-release.js` packs the download into `release/`. The version comes from `extension/manifest.json`.
 - Self-test in Live: create `WaveLeaf/waveleaf.autotest.txt` with a WAV path on line 1 and a mode on line 2, then load the device. Modes: none (import everything), `manual` (load only), `paired`, `edit`, `stereo`, `renamed`, `select` (load and choose a range), `range` (import 0:18 to 0:47), `preview` and `rangepreview`. The last two play audio. Delete the file afterwards.
+- `video/` holds the introduction video, which is drawn from code: see [video/README.md](video/README.md).
 - `docs/HANDOFF.md` describes the architecture, what is verified, and what is next.
 
 ## Icon

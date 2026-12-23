@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** carried out in full on 2026-12-21; the boxes below were not ticked. Kept as a record.
+
 **Goal:** Let the WaveLeaf device import a dragged time range, preview it from the source file, and handle up to 32 channels in one scrolling list with silent channels hidden.
 
 **Architecture:** The Node engine gains range export and a full silence check. Decisions that need no Max calls (times, rows, ranges, import plan) move to a new plain-ES5 file shared by the interface and the tests. The interface script keeps drawing, mouse handling and the Live import; the patch swaps its small preview player for a 32-channel one with a channel matrix.
