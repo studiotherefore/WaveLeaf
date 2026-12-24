@@ -163,7 +163,7 @@ process.on('exit', () => {
 
 maxApi.addHandler('resend', () => {
   busy = false; // the interface has restarted and knows of no import
-  maxApi.outlet('wl_ready');
+  maxApi.outlet('wl_ready', lastFile ? 1 : 0);
   if (lastFile) return doInspect(lastFile);
 });
 

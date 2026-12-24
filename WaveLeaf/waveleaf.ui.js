@@ -1,7 +1,8 @@
 // WaveLeaf: device interface and Live integration (jsui, ES5).
 // Inlet: messages from node.script and from the name editor.
 // Outlet 0: to node.script. Outlet 1: bang opens the file dialog. Outlet 2: to the player.
-// Outlet 3: 'matrix ...' to the player's channel matrix, 'snap 0|1' to its position readout.
+// Outlet 3: 'matrix ...' to the player's channel matrix, 'snap 0|1' to its position readout,
+// 'keep <text>' to the storage that Live saves with the Set, 'recall' to have it back.
 autowatch = 1;
 inlets = 1;
 outlets = 4;
@@ -93,6 +94,8 @@ var st = {
   ready: false,
   leaf: 0,        // seconds into the leaf's movement: 0 a grey waveform, LEAF_LENGTH the leaf at rest
   info: null,
+  saved: null,    // what the Set remembers, until a recording is loaded: see remember()
+  asked: false,   // the engine is fetching the recording that the Set remembers
   sel: [],        // sel[i] true if channel i+1 is selected
   pairs: {},      // pairs[left] = right
   names: {},      // names[channel] = custom name typed by the user
@@ -137,10 +140,156 @@ var startTask = null;    // a start that waits for the player to let go of the l
 
 // ---------- messages from node.script ----------
 
-function wl_ready() {
+// follows: 1 if the engine sends the recording it had by itself, after a reload of this script.
+function wl_ready(follows) {
   if (!st.ready) playLeaf(0);
   st.ready = true;
-  if (!st.info) setStatus('', 'dim');
+  if (follows) st.asked = true;
+  if (st.info) {
+    // The answer to this script's own start can come after a Set has brought its recording
+    // back. That file is then sent once more, and what has been chosen in it stays.
+    if (follows) st.saved = savedState();
+    return;
+  }
+  if (!st.saved) setStatus('', 'dim');
+  outlet(3, 'recall');
+  fetchSaved();
+}
+
+// ---------- what the Set remembers ----------
+// Where the recording is and every choice made in it, as one word of text in a stored
+// parameter. The audio is not in it. Copies and presets of the device carry it too, and
+// Undo in Live goes back through it.
+
+var kept = '';        // the text last stored or given back
+var keepTask = null;
+
+// Called on every drawing, so nothing that can be seen is missed. Stores a little later,
+// and only what is new.
+function remember() {
+  if (keepTask || !st.info || st.asked) return;
+  keepTask = new Task(function () {
+    keepTask = null;
+    if (!st.info || st.asked) return;
+    if (st.drag) {
+      remember();
+      return;
+    }
+    var text = savedText();
+    if (text === kept) return;
+    kept = text;
+    outlet(3, 'keep', text);
+  }, this);
+  keepTask.schedule(400);
+}
+
+function savedState() {
+  var ticks = {}; // only those set by hand: the silent ones are found again
+  for (var ch in st.touched) if (st.touched[ch]) ticks[ch] = st.sel[ch - 1] ? 1 : 0;
+  return {
+    v: 1, path: st.info.path, channels: st.info.channelCount, duration: st.info.duration,
+    names: st.names, ticks: ticks, pairs: st.pairs, range: st.range, cursor: st.atCursor ? 1 : 0
+  };
+}
+
+function savedText() {
+  return encodeURIComponent(JSON.stringify(savedState()));
+}
+
+// From the storage: when the Set opens, when asked, after every 'keep', and when Undo, Redo
+// or a preset puts another text there.
+function wl_restore(text) {
+  text = text ? String(text) : '';
+  if (text === kept) return;
+  var s = null;
+  try {
+    s = JSON.parse(decodeURIComponent(text));
+  } catch (e) {}
+  if (!s || s.v !== 1 || !s.path) s = null;
+  if (!st.info) {
+    if (!s) return;
+    kept = text;
+    st.saved = s;
+    fetchSaved();
+    return;
+  }
+  kept = text;
+  if (st.phase !== 'idle') { // an import is running: what is on screen is stored again
+    mgraphics.redraw();
+    return;
+  }
+  if (keepTask) keepTask.cancel();
+  keepTask = null;
+  endEdit();
+  if (!s) unload();
+  else if (s.path === st.info.path && isLoaded(s)) goBackTo(s);
+  else fetch(s);
+}
+
+// Undone to before there was a recording.
+function unload() {
+  stopPreview();
+  st.info = null;
+  st.saved = null;
+  st.drag = null;
+  st.range = null;
+  setStatus('', 'dim');
+}
+
+// Other choices in the recording on screen. What is playing goes on, if it is still the same.
+function goBackTo(s) {
+  var before = savedState();
+  if (JSON.stringify([before.pairs, before.range]) !== JSON.stringify([s.pairs, s.range])) stopPreview();
+  choose(s);
+  var off = toUntick(channelList(), st.touched);
+  for (var i = 0; i < off.length; i++) st.sel[off[i] - 1] = false;
+  kept = savedText(); // nothing new to store: that would be a new step, and end Redo
+  rowsChanged();
+}
+
+function fetchSaved() {
+  if (st.ready && st.saved && !st.info && !st.asked) fetch(st.saved);
+}
+
+function fetch(s) {
+  st.saved = s;
+  st.asked = true;
+  setStatus('Opening ' + fileOf(st.saved.path) + '...', 'dim');
+  outlet(0, 'inspect', st.saved.path);
+}
+
+function fileOf(path) {
+  return String(path).split(/[\\\/]/).pop();
+}
+
+// The recording has been loaded: if it is the one the Set remembers, also when found in
+// another place, everything is as it was.
+function applySaved() {
+  var s = st.saved;
+  st.saved = null;
+  st.asked = false;
+  if (s && isLoaded(s)) choose(s);
+}
+
+function isLoaded(s) {
+  return fileOf(s.path) === st.info.fileName && s.channels === st.info.channelCount && Math.abs(s.duration - st.info.duration) <= 0.01;
+}
+
+// Makes the choices in s, and no others.
+function choose(s) {
+  var ch;
+  st.pairs = {};
+  st.names = {};
+  st.touched = {};
+  for (ch = 1; ch <= channelCount(); ch++) st.sel[ch - 1] = true;
+  for (ch in s.pairs) if (s.pairs[ch] <= channelCount()) st.pairs[ch] = s.pairs[ch];
+  for (ch in s.names) st.names[ch] = String(s.names[ch]);
+  for (ch in s.ticks) {
+    st.touched[ch] = true;
+    st.sel[ch - 1] = !!s.ticks[ch];
+  }
+  st.range = s.range ? makeRange(s.range.start, s.range.end, st.info.duration) : null;
+  st.atCursor = !!s.cursor;
 }
 
 function wl_info(text) {
@@ -174,6 +323,7 @@ function wl_info(text) {
   for (i = 0; i < info.pairs.length; i++) {
     if (info.pairs[i] && info.pairs[i].left && info.pairs[i].right <= channelCount()) st.pairs[info.pairs[i].left] = info.pairs[i].right;
   }
+  applySaved();
   st.phase = 'idle';
   if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' can be imported.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
@@ -226,6 +376,7 @@ function wl_error() {
   st.temp = false;
   st.failed = 0;
   st.phase = 'idle';
+  st.asked = false;
   setStatus(arrayfromargs(arguments).join(' '), 'bad');
 }
 
@@ -1461,6 +1612,7 @@ function paint() {
   var H = size()[1];
   var g = mgraphics;
   hits = [];
+  remember();
   loadTheme();
   color(C.surface);
   g.rectangle(0, 0, W, H);
@@ -1487,8 +1639,9 @@ function paint() {
   } else {
     label('WaveLeaf', px + 8, 19, C.text);
     label('Multichannel WAV importer', px + 16 + g.text_measure('WaveLeaf')[0], 19, C.dim);
-    var msg = st.ready ? 'Drop a recording on the left, or click Browse.' : st.status;
-    var sub = st.ready ? 'Each channel becomes its own track, aligned and unwarped.' : '';
+    var msg = st.ready && !st.asked && st.statusKind !== 'bad' ? 'Drop a recording on the left, or click Browse.' : st.status;
+    var sub = !st.ready || st.asked ? '' : 'Each channel becomes its own track, aligned and unwarped.';
+    if (st.ready && st.statusKind === 'bad') sub = st.saved ? 'Connect its disk and open the Set again, or drop it here. Your names and choices are kept.' : 'Drop a recording on the left, or click Browse.';
     var my = GRID_Y + (VISIBLE_ROWS * ROW_H) / 2;
     label(msg, px + (pw - g.text_measure(msg)[0]) / 2, my - 2, st.ready ? C.text : C.dim);
     label(sub, px + (pw - g.text_measure(sub)[0]) / 2, my + 12, C.dim);

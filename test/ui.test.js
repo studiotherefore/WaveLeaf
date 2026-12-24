@@ -1112,3 +1112,217 @@ test('a time is typed exactly where it stands', () => {
   assert.ok(h <= 12);
   assert.deepStrictEqual(Array.from(ui.editor.look.bgcolor.flat()), Array.from(ui.ctx.C.surface));
 });
+
+// ---------- what a Set remembers ----------
+
+const TAKE = { path: '/rec/Take 7.wav', playPath: '/rec/Take 7.wav', fileName: 'Take 7.wav' };
+// A device with a recording and every kind of choice made in it.
+function chosen() {
+  const ui = loaded(6, [6], { ...TAKE });
+  ui.ctx.st.names[1] = 'Kick & "Co" é';
+  ui.clickOn('row3:mode');
+  ui.clickOn('row2:box');
+  ui.clickOn('row6:box');
+  ui.ctx.st.range = { start: 14, end: 55.8 };
+  ui.clickOn('posCursor');
+  return ui;
+}
+// The Set is opened again: the storage gives its text back, before or after the engine is ready.
+function reopened(text, order = 'text first') {
+  const ui = createUi();
+  if (order === 'text first') ui.send('wl_restore', text);
+  ui.send('wl_ready', 0);
+  if (order !== 'text first') ui.send('wl_restore', text);
+  return ui;
+}
+const choices = (ui) => ({ names: { ...ui.ctx.st.names }, pairs: { ...ui.ctx.st.pairs }, ticked: ticked(ui), range: ui.ctx.st.range && { ...ui.ctx.st.range }, cursor: ui.ctx.st.atCursor });
+
+test('a Set brings back the recording and every choice', () => {
+  const was = chosen(), text = was.kept();
+  assert.ok(text && !/[\s,;$]/.test(text), 'one word, with nothing that Max reads as its own');
+  for (const order of ['text first', 'engine first']) {
+    const ui = reopened(text, order);
+    assert.deepStrictEqual(ui.toNode('inspect'), [['/rec/Take 7.wav']], order);
+    load(ui, 6, [6], { ...TAKE });
+    assert.deepStrictEqual(choices(ui), choices(was));
+    assert.ok(shows(ui, 'Kick & "Co" é'));
+    assert.ok(shows(ui, '0:14.0') && shows(ui, '0:55.8'));
+    eq(ui.kept() === null || ui.kept() === text, true, 'nothing new to remember');
+  }
+});
+
+test('opening a Set plays and imports nothing', () => {
+  const ui = reopened(chosen().kept());
+  load(ui, 6, [6], { ...TAKE });
+  ui.runTasks();
+  assert.deepStrictEqual(ui.player().filter((m) => m[0] === 'open' || m[0] === 'seek'), []);
+  eq(ui.toNode('extract').length, 0);
+});
+
+test('a new device remembers nothing, and asks for nothing', () => {
+  for (const text of [0, '', 'nonsense', '%7B%22v%22%3A1', undefined]) {
+    const ui = reopened(text);
+    eq(ui.toNode('inspect').length, 0);
+    eq(ui.kept(), null);
+  }
+});
+
+test('every change is remembered, but not each step of a drag', () => {
+  const ui = loaded(4, [], { ...TAKE });
+  const first = ui.kept();
+  ui.clickOn('row2:box');
+  const second = ui.kept();
+  assert.notStrictEqual(second, first);
+  const y = ui.hit('row1:wave').y;
+  ui.ctx.onclick(ui.waveX(10), y, 1);
+  ui.ctx.ondrag(ui.waveX(20), y, 1);
+  eq(ui.kept(), second);
+  ui.ctx.ondrag(ui.waveX(30), y, 0);
+  assert.notStrictEqual(ui.kept(), second);
+});
+
+test('a recording that has gone is named, and the choices wait for it', () => {
+  const text = chosen().kept();
+  const ui = reopened(text);
+  ui.send('wl_error', 'Cannot find Take 7.wav.');
+  assert.ok(shows(ui, 'Cannot find Take 7.wav.'));
+  assert.ok(ui.texts().some((t) => /names and choices are kept/.test(t)));
+  eq(ui.kept(), null, 'what the Set holds is left alone');
+  load(ui, 6, [6], { ...TAKE, path: '/elsewhere/Take 7.wav', playPath: '/elsewhere/Take 7.wav' }); // found in another place and dropped
+  assert.deepStrictEqual(choices(ui), choices(chosen()));
+  assert.ok(decodeURIComponent(ui.kept()).includes('/elsewhere/Take 7.wav'));
+});
+
+test('another recording starts afresh', () => {
+  const text = chosen().kept();
+  for (const info of [
+    { path: '/rec/Take 8.wav', playPath: '/rec/Take 8.wav', fileName: 'Take 8.wav' },
+    { ...TAKE, duration: 80 }, // recorded over
+  ]) {
+    const ui = reopened(text);
+    load(ui, 6, [], info);
+    assert.deepStrictEqual(choices(ui), { names: {}, pairs: {}, ticked: [1, 2, 3, 4, 5, 6], range: null, cursor: false });
+  }
+  const fewer = reopened(text);
+  load(fewer, 2, [], { ...TAKE });
+  assert.deepStrictEqual(choices(fewer).names, {});
+});
+
+test('a file dropped later does not get the choices of the one before', () => {
+  const ui = reopened(chosen().kept());
+  load(ui, 6, [6], { ...TAKE });
+  load(ui, 6, [6], { ...TAKE });
+  assert.deepStrictEqual(choices(ui).names, {});
+});
+
+test('when the interface reloads, the engine sends the file and the choices come back', () => {
+  const text = chosen().kept();
+  const ui = createUi();
+  ui.send('wl_ready', 1); // a file follows
+  ui.send('wl_restore', text);
+  eq(ui.toNode('inspect').length, 0, 'it need not be read twice');
+  load(ui, 6, [6], { ...TAKE });
+  assert.deepStrictEqual(choices(ui), choices(chosen()));
+});
+
+test('the engine being ready twice reads the recording once', () => {
+  const ui = reopened(chosen().kept());
+  ui.send('wl_ready', 0);
+  ui.send('wl_restore', chosen().kept());
+  eq(ui.toNode('inspect').length, 1);
+});
+
+test('a file that cannot be used is refused in the empty device too', () => {
+  const ui = createUi();
+  ui.send('wl_ready', 0);
+  ui.send('wl_error', 'Not a WAV file (missing RIFF/WAVE header).');
+  assert.ok(shows(ui, 'Not a WAV file (missing RIFF/WAVE header).'));
+});
+
+test('the engine sending the recording once more, just after a Set opens, changes nothing', () => {
+  const text = chosen().kept();
+  const ui = reopened(text);
+  load(ui, 6, [6], { ...TAKE });
+  const asked = ui.sent.filter((m) => m[1] === 'recall').length;
+  ui.send('wl_ready', 1); // the answer to this script's own start, which came late
+  eq(ui.sent.filter((m) => m[1] === 'recall').length, asked, 'what is on screen is newer than the storage');
+  load(ui, 6, [6], { ...TAKE });
+  assert.deepStrictEqual(choices(ui), choices(chosen()));
+  eq(ui.kept(), null, 'nothing new to remember');
+});
+
+// ---------- Undo in Live: the storage gives back an earlier text ----------
+
+test('Undo and Redo in Live go through the choices, and add no steps of their own', () => {
+  const ui = loaded(6, [6], { ...TAKE });
+  const steps = [ui.kept()], seen = [choices(ui)];
+  const did = () => { steps.push(ui.kept()); seen.push(choices(ui)); };
+  ui.ctx.st.names[1] = 'Kick'; did();
+  ui.clickOn('row2:box'); did();
+  ui.clickOn('row3:mode'); did();
+  ui.ctx.st.range = { start: 14, end: 55.8 }; did();
+  ui.clickOn('posCursor'); did();
+  eq(new Set(steps).size, 6);
+  for (const i of [4, 3, 2, 1, 0, 1, 2, 3, 4, 5]) {
+    const count = ui.sent.filter((m) => m[1] === 'keep').length;
+    ui.send('wl_restore', steps[i]);
+    assert.deepStrictEqual(choices(ui), seen[i], 'step ' + i);
+    ui.kept();
+    eq(ui.sent.filter((m) => m[1] === 'keep').length, count, 'no new step');
+  }
+  eq(ui.toNode('inspect').length, 0, 'the same recording is not read again');
+});
+
+test('Undo back to before the recording empties the device, and Redo brings it back', () => {
+  const ui = createUi();
+  ui.send('wl_ready', 0);
+  load(ui, 6, [6], { ...TAKE });
+  ui.clickOn('row2:box');
+  const text = ui.kept(), was = choices(ui);
+  ui.clickOn('play');
+  ui.send('wl_restore', 0);
+  eq(ui.ctx.st.info, null);
+  eq(ui.ctx.st.play, null, 'and is quiet');
+  assert.ok(!shows(ui, 'Take 7.wav'));
+  ui.runTasks();
+  ui.send('wl_restore', text);
+  assert.deepStrictEqual(ui.toNode('inspect'), [['/rec/Take 7.wav']]);
+  load(ui, 6, [6], { ...TAKE });
+  assert.deepStrictEqual(choices(ui), was);
+});
+
+test('Undo of loading another recording brings back the one before', () => {
+  const ui = chosen(), text = ui.kept(), was = choices(ui);
+  load(ui, 2, [], { path: '/rec/Take 8.wav', playPath: '/rec/Take 8.wav', fileName: 'Take 8.wav' });
+  ui.kept();
+  const count = ui.sent.filter((m) => m[1] === 'keep').length;
+  ui.send('wl_restore', text);
+  assert.deepStrictEqual(ui.toNode('inspect'), [['/rec/Take 7.wav']]);
+  ui.kept(); // drawn while the file is being read
+  load(ui, 6, [6], { ...TAKE });
+  assert.deepStrictEqual(choices(ui), was);
+  ui.kept();
+  eq(ui.sent.filter((m) => m[1] === 'keep').length, count, 'no new step');
+});
+
+test('Undo tells apart two recordings with the same name', () => {
+  const ui = chosen(), text = ui.kept();
+  load(ui, 6, [6], { ...TAKE, path: '/day 2/Take 7.wav', playPath: '/day 2/Take 7.wav' });
+  ui.kept();
+  ui.send('wl_restore', text);
+  assert.deepStrictEqual(ui.toNode('inspect'), [['/rec/Take 7.wav']]);
+});
+
+test('Undo during an import leaves the import alone', () => {
+  const ui = loaded(4, [], { ...TAKE });
+  const text = ui.kept();
+  ui.clickOn('row2:box');
+  ui.kept();
+  ui.clickOn('import');
+  eq(ui.ctx.st.phase, 'extracting');
+  const count = ui.sent.filter((m) => m[1] === 'keep').length;
+  ui.send('wl_restore', text);
+  assert.deepStrictEqual(ticked(ui), [1, 3, 4]);
+  ui.kept();
+  eq(ui.sent.filter((m) => m[1] === 'keep').length, count + 1, 'the Set is given what is on screen');
+});

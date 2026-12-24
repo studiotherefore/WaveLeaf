@@ -95,7 +95,9 @@ function createUi() {
     visible: () => { paint(); return Array.from(ctx.hits).filter((h) => /^row\d+:box$/.test(h.id)).map((h) => parseInt(h.id.slice(3), 10)); },
     // everything sent to node.script under this name
     // everything sent to the player, and to its channel matrix, since the last call
-    player: () => { const out = sent.filter((m) => m[0] >= 2).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (sent[i][0] >= 2) sent.splice(i, 1); return out; },
+    player: () => { const ours = (m) => m[0] >= 2 && !['keep', 'recall'].includes(m[1]), out = sent.filter(ours).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (ours(sent[i])) sent.splice(i, 1); return out; },
+    // what the Set would hold now: the last text sent to the storage in the patch, or null
+    kept: () => { paint(); ui.runTasks(); const k = sent.filter((m) => m[0] === 3 && m[1] === 'keep').pop(); return k ? k[2] : null; },
     // the player reports a position (seconds), as late as it would take to get there
     reach(seconds) {
       const p = ctx.st.play;

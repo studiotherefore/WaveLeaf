@@ -86,7 +86,7 @@ const matrix = obj('matrix~ ' + CH + ' 2 0.', 20, 440, CH, signals(2).concat('li
 const position = obj('snapshot~ 40', 300, 440, 2, ['float']);
 const playPos = obj('prepend wl_playpos', 300, 480, 1, ['']);
 const playDone = obj('prepend wl_playdone', 440, 480, 1, ['']);
-const control = obj('route matrix snap', 440, 400, 1, ['', '', '']);
+const control = obj('route matrix snap keep recall', 440, 400, 1, ['', '', '', '', '']);
 wire(ui, 2, player, 0);
 for (let i = 0; i < CH; i++) wire(player, i, matrix, i);
 wire(matrix, 0, pout, 0);
@@ -100,6 +100,21 @@ wire(ui, 3, control, 0);
 wire(control, 0, matrix, 0);
 wire(control, 1, position, 0);
 
+// What the Set remembers: a stored parameter that holds one word of text, as in Max's own
+// M4L.api.SaveString. It gives the text back when the Set opens, and on a bang. (Its 'assign'
+// message is for numbers only: before a text, the word itself is stored.)
+const STATE = 'WaveLeaf State';
+const store = obj('pattr wlstate', 440, 540, 1, ['', '', ''], {
+  varname: 'wlstate',
+  saved_object_attributes: { parameter_enable: 1, parameter_mappable: 0 },
+  saved_attribute_attributes: { valueof: { parameter_type: 3, parameter_invisible: 1, parameter_longname: STATE, parameter_shortname: STATE, parameter_initial_enable: 0, parameter_linknames: 0, parameter_modmode: 0, parameter_order: 0, parameter_speedlim: 0.0 } },
+});
+const restore = obj('prepend wl_restore', 440, 580, 1, ['']);
+wire(control, 2, store, 0);
+wire(control, 3, store, 0);
+wire(store, 0, restore, 0);
+wire(restore, 0, ui, 0);
+
 const patcher = {
   patcher: {
     fileversion: 1,
@@ -112,6 +127,7 @@ const patcher = {
     gridsize: [8.0, 8.0],
     boxes,
     lines,
+    parameters: { [store]: [STATE, STATE, 0] },
   },
 };
 
