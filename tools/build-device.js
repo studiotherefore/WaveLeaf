@@ -67,7 +67,7 @@ wire(ui, 1, dialog, 0);
 const nameEdit = {
   box: {
     id: 'obj-' + ++n, maxclass: 'textedit', varname: 'wlname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
-    keymode: 1, lines: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Ableton Sans Medium', fontsize: 9.5,
+    keymode: 1, lines: 1, wordwrap: 0, autoscroll: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Ableton Sans Medium', fontsize: 9.5,
     bgcolor: [0.05, 0.05, 0.05, 1.0], textcolor: [1.0, 0.82, 0.5, 1.0],
     patching_rect: [300, 520, 100, 18], presentation: 1, presentation_rect: [LEFT + 40, 30, 120, 16], hidden: 1,
   },

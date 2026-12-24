@@ -178,10 +178,9 @@ test('a channel is called silent only once that is certain', () => {
 // ---------- listening ----------
 
 const ON = 0.9999999; // full level, written so that Max receives a decimal number
-const waveX = (seconds, duration = 75) => 306 + (seconds / duration) * 290;
 function press(ui, ch, seconds) {
   const { y } = ui.hit('row' + ch + ':wave');
-  ui.click(waveX(seconds), y);
+  ui.click(ui.waveX(seconds), y);
 }
 // A loaded file with the player's messages so far put aside.
 function ready(count, silent, options) {
@@ -239,31 +238,131 @@ test('a play whose end signal was missed still ends', () => {
   eq(ui.ctx.st.play, null);
 });
 
-test('the play button uses the first ticked channel, then the last one heard', () => {
-  const ui = ready(6, [1]);
+const routed = (messages) => messages.filter((m) => m[0] === 'matrix').map((m) => m.slice(1, 4));
+
+test('the play button plays every ticked channel together', () => {
+  const ui = ready(6, [1], { pairs: [{ left: 3, right: 4, name: 'Room' }] });
+  for (const c of [2, 3, 4, 5, 6]) ui.send('wl_wave', c, 0.1, ...new Array(96).fill(100)); // quiet enough to add up
+  ui.clickOn('row6:box');
   ui.clickOn('play');
-  let m = ui.player();
+  const m = ui.player();
+  assert.deepStrictEqual(routed(m), [[1, 0, ON], [1, 1, ON], [2, 0, ON], [3, 1, ON], [4, 0, ON], [4, 1, ON]]);
   assert.deepStrictEqual(seeks(m), [['seek', 0, 75000]]);
-  assert.deepStrictEqual(m[0], ['matrix', 1, 0, ON, 10]);
+  assert.ok(shows(ui, 'Playing all 3 tracks'));
   ui.clickOn('play');
   assert.deepStrictEqual(ui.player().filter((x) => x[0] === 0), [[0]]);
   eq(ui.ctx.st.play, null);
-  press(ui, 5, 20);
+});
+
+test('a channel that was clicked does not change what the play button plays', () => {
+  const ui = ready(3, []);
+  press(ui, 3, 20);
+  assert.ok(shows(ui, 'Playing Mic 3'));
   ui.clickOn('play');
   ui.player();
   ui.clickOn('play');
-  m = ui.player();
-  assert.ok(m.some((x) => x[0] === 'matrix' && x[1] === 4 && x[3] === ON));
+  assert.ok(shows(ui, 'Playing all 3 tracks'));
+  const on = routed(ui.player()).filter((r) => r[2] > 0).map((r) => r[0]);
+  assert.deepStrictEqual([...new Set(on)], [0, 1, 2]);
 });
 
-test('the play button uses the first channel when none is ticked', () => {
+test('with one channel ticked the play button names it', () => {
+  const ui = ready(3, [1, 2]);
+  ui.clickOn('play');
+  assert.ok(shows(ui, 'Playing Mic 3'));
+});
+
+test('the play button does nothing when no channel is ticked', () => {
   const ui = ready(6, []);
   ui.clickOn('none');
-  ui.clickOn('play');
-  assert.deepStrictEqual(ui.player()[0], ['matrix', 0, 0, ON, 10]);
+  eq(ui.hit('play'), null);
 });
 
-test('listening stops on a second click, another file, an import, and re-pairing that channel', () => {
+test('many channels together are turned down so that they cannot go over', () => {
+  const ui = ready(8, []);
+  const loud = Math.round(((20 * Math.log10(0.5) + 48) / 48) * 255);
+  for (let c = 1; c <= 8; c++) ui.send('wl_wave', c, 0.5, ...new Array(96).fill(loud));
+  ui.clickOn('play');
+  const gains = routed(ui.player()).map((r) => r[2]);
+  eq(gains.length, 16);
+  for (const g of gains) assert.ok(g * 8 * 0.5 <= 1 && g > 0.2, 'gain ' + g);
+  ui.clickOn('play');
+  ui.player();
+  press(ui, 2, 10);
+  assert.deepStrictEqual(routed(ui.player()).filter((r) => r[2] > 0).map((r) => r[2]), [ON, ON], 'one by itself is at full level');
+});
+
+test('only the stretch that plays decides how far the mix is turned down', () => {
+  const ui = ready(4, []);
+  for (let c = 1; c <= 4; c++) ui.send('wl_wave', c, 1, ...span(0, 95).map((b) => (b < 48 ? 100 : 255)));
+  ui.ctx.st.range = { start: 0, end: 30 };
+  ui.clickOn('play');
+  assert.ok(routed(ui.player()).every((r) => r[2] === ON));
+});
+
+test('ticks, pairs and All are followed while everything plays', () => {
+  const ui = ready(4, []);
+  for (let c = 1; c <= 4; c++) ui.send('wl_wave', c, 0.1, ...new Array(96).fill(100));
+  ui.clickOn('play');
+  ui.player();
+  ui.clickOn('row2:box');
+  let m = ui.player();
+  assert.deepStrictEqual(routed(m).filter((r) => !r[2]), [[1, 0, 0], [1, 1, 0]]);
+  eq(seeks(m).length, 0, 'it goes on without starting again');
+  assert.ok(shows(ui, 'Playing all 3 tracks'));
+  ui.clickOn('row3:mode');
+  m = ui.player();
+  assert.deepStrictEqual(routed(m).filter((r) => !r[2]), [[2, 1, 0], [3, 0, 0]]);
+  assert.ok(ui.ctx.st.play);
+  ui.clickOn('none');
+  eq(ui.ctx.st.play, null);
+});
+
+test('a click on the channel that plays goes there', () => {
+  const ui = ready(6, []);
+  press(ui, 3, 30);
+  ui.player();
+  press(ui, 3, 60);
+  assert.deepStrictEqual(seeks(ui.player()), [['seek', 60000, 75000]]);
+  assert.ok(ui.ctx.st.play);
+  eq(ui.ctx.st.play.ch, 3);
+});
+
+test('a click while everything plays goes on with that channel alone', () => {
+  const ui = ready(3, []);
+  ui.clickOn('play');
+  ui.player();
+  press(ui, 2, 45);
+  const m = ui.player();
+  assert.deepStrictEqual(routed(m).filter((r) => r[2]), [[1, 0, ON], [1, 1, ON]]);
+  assert.deepStrictEqual(routed(m).filter((r) => !r[2]).map((r) => r[0]), [0, 0, 2, 2]);
+  assert.ok(shows(ui, 'Playing Mic 2'));
+});
+
+test('the playhead crosses every channel that is heard', () => {
+  const ui = ready(4, [4]);
+  ui.clickOn('play');
+  ui.reach(30);
+  ui.texts();
+  eq(ui.ctx.heardRow(1) && ui.ctx.heardRow(3), true);
+  eq(ui.ctx.heardRow(4), false);
+  press(ui, 2, 10);
+  eq(ui.ctx.heardRow(1), false);
+  eq(ui.ctx.heardRow(2), true);
+});
+
+test('when Live cannot play the recording itself, one channel is played and named', () => {
+  const ui = ready(3, []);
+  ui.ctx.st.temp = true;
+  press(ui, 2, 10);
+  ui.clickOn('play');
+  ui.clickOn('play');
+  assert.deepStrictEqual(ui.toNode('preview').pop().slice(0, 2), [2, 0]);
+  eq(ui.ctx.st.play.all, false);
+  assert.ok(shows(ui, 'This file plays one at a time: Mic 2'));
+});
+
+test('listening stops on the play button, another file, an import, and re-pairing that channel', () => {
   const stopped = (act) => {
     const ui = ready(6, []);
     press(ui, 3, 30);
@@ -272,7 +371,7 @@ test('listening stops on a second click, another file, an import, and re-pairing
     eq(ui.ctx.st.play, null);
     assert.ok(ui.player().some((m) => m[0] === 0));
   };
-  stopped((ui) => press(ui, 3, 50));
+  stopped((ui) => ui.clickOn('play'));
   stopped((ui) => load(ui, 4, []));
   stopped((ui) => ui.clickOn('import'));
   stopped((ui) => ui.clickOn('row3:mode'));
@@ -347,8 +446,8 @@ const rangeOf = (ui) => (ui.ctx.st.range ? { start: ui.ctx.st.range.start, end: 
 // Presses at one time on a channel's waveform, moves in steps, and lets go at another.
 function sweep(ui, from, to, ch = 3) {
   const { y } = ui.hit('row' + ch + ':wave');
-  const a = waveX(from);
-  const b = waveX(to);
+  const a = ui.waveX(from);
+  const b = ui.waveX(to);
   ui.drag([[a, y], [a + (b - a) / 2, y], [b, y], [b, y]]);
 }
 function ranged(count = 6, silent = [], options) {
@@ -511,6 +610,10 @@ test('the 30 second note is seen with a range too', () => {
   type(ui, 'timeEnd', '1:10');
   ui.clickOn('play');
   ui.send('wl_preview', ui.ctx.st.play.ch, 18, 30, '/tmp/p.wav');
+  assert.ok(shows(ui, 'Only Mic 1, 30 seconds at most.'));
+  ui.clickOn('play');
+  press(ui, 2, 20);
+  ui.send('wl_preview', 2, 20, 30, '/tmp/p.wav');
   assert.ok(shows(ui, 'Limited to 30 seconds for this file.'));
 });
 
@@ -660,10 +763,10 @@ test('a click in a short recording plays from where it was made', () => {
   const ui = ready(2, [], { duration: 3 });
   ui.ctx.st.range = { start: 1, end: 2 };
   const { y } = ui.hit('row1:wave');
-  ui.click(306 + 290 * 1.96 / 3, y);
+  ui.click(ui.waveX(1.96, 3), y);
   assert.deepStrictEqual(seeks(ui.player()), [['seek', 1960, 2000]]);
   ui.clickOn('play');
-  ui.click(306 + 290 * 0.97 / 3, y); // on the edge line, which was rounded to 1.0 s
+  ui.click(ui.waveX(0.97, 3), y); // on the edge line, which was rounded to 1.0 s
   assert.deepStrictEqual(seeks(ui.player()), [['seek', 1000, 2000]]);
 });
 
@@ -711,7 +814,7 @@ test('the recording is only open while it plays', () => {
   press(ui, 4, 40); // another channel of the same recording
   assert.deepStrictEqual(orders(ui), [['seek', 40000, 75000]]);
   ui.reach(41);
-  press(ui, 4, 40);
+  ui.clickOn('play');
   assert.deepStrictEqual(orders(ui), [[0], ['fclose']]);
   press(ui, 3, 74);
   ui.reach(74.9);
@@ -752,7 +855,7 @@ test('after a temporary file the recording starts once the player has let go of 
   ui.reach(31);
   eq(ui.ctx.st.play.at, 31);
   ui = temporary();
-  press(ui, 4, 30); // stopped before it began
+  ui.clickOn('play'); // stopped before it began
   ui.wait(200);
   eq(orders(ui).filter((m) => m[0] === 'open' || m[0] === 'seek').length, 0);
 });
@@ -845,4 +948,167 @@ test('on a light theme the leaf is a darker green', () => {
   const dark = bars(ui);
   ui.theme.live_lcd_bg = [0.85, 0.85, 0.85, 1];
   bars(ui).forEach((l, i) => assert.ok(isGreen(l) && l.color[1] < dark[i].color[1] && l.color[1] < 0.7));
+});
+
+// ---------- names and the space they take ----------
+
+const named = (names, options) => {
+  const ui = loaded(names.length, [], options);
+  names.forEach((n, i) => { ui.ctx.st.names[i + 1] = n; });
+  ui.texts();
+  return ui;
+};
+const widths = (ui) => [ui.ctx.WAVE_X, ui.ctx.WAVE_W];
+const LONG = 'testing another title here long';
+
+test('the columns stay where they are, whatever the names', () => {
+  for (const names of [['Boom', 'Lav'], [LONG, 'Lav'], ['x'.repeat(200), '1']]) assert.deepStrictEqual(widths(named(names)), [263, 333]);
+  const ui = named(['Boom', 'Lav 1', 'Lav 2']);
+  ui.clickOn('row1:mode');
+  ui.clickOn('row3:name');
+  ui.editor.value = LONG;
+  ui.send('commitEdit');
+  ui.texts();
+  assert.deepStrictEqual(widths(ui), [263, 333]);
+  const c = ui.ctx.cell(0);
+  assert.ok(c.nameX + c.nameW <= 263 - 8);
+});
+
+test('joining two channels keeps the name of the upper one', () => {
+  const ui = named(['Guitar', 'Amp', 'Bass']);
+  ui.clickOn('row1:mode');
+  assert.ok(ui.texts().includes('Guitar'));
+  eq(ui.ctx.st.names[1], 'Guitar');
+  assert.deepStrictEqual(plan(ui).names, { 1: 'Guitar', 3: 'Bass' });
+});
+
+test('splitting them again gives both their own names back', () => {
+  const ui = named(['Guitar', 'Amp']);
+  ui.clickOn('row1:mode');
+  ui.clickOn('row1:mode');
+  assert.ok(ui.texts().includes('Guitar') && ui.texts().includes('Amp'));
+});
+
+test('channels without a typed name join under the name of the upper one', () => {
+  const ui = loaded(3, []);
+  ui.clickOn('row1:mode');
+  assert.ok(ui.texts().includes('Mic 1'));
+  assert.ok(!ui.texts().some((t) => t.includes('+')));
+  assert.deepStrictEqual(plan(ui).names, { 1: 'Mic 1' });
+});
+
+test('a pair the recorder named keeps that name, also when joined again', () => {
+  const ui = loaded(3, [], { pairs: [{ left: 1, right: 2, name: 'Room' }] });
+  assert.ok(ui.texts().includes('Room'));
+  ui.clickOn('row1:mode');
+  assert.ok(ui.texts().includes('Mic 1'));
+  ui.clickOn('row1:mode');
+  assert.deepStrictEqual(plan(ui).names, { 1: 'Room' });
+});
+
+test('pointing at a name that is cut shows all of it', () => {
+  const ui = named(['Boom', LONG]);
+  assert.ok(!ui.texts().includes(LONG));
+  let p = ui.hit('row2:name');
+  ui.send('onidle', p.x, p.y);
+  assert.ok(ui.texts().includes(LONG));
+  p = ui.hit('row1:name');
+  ui.send('onidle', p.x, p.y);
+  assert.ok(!ui.texts().includes(LONG));
+  p = ui.hit('row2:name');
+  ui.send('onidle', p.x, p.y);
+  ui.send('onidleout');
+  assert.ok(!ui.texts().includes(LONG));
+});
+
+test('a name shown in full ends between two blocks of the waveform', () => {
+  for (const name of [LONG, LONG + ' x', LONG + ' xyz']) {
+    const ui = named(['Boom', name]);
+    const p = ui.hit('row2:name');
+    ui.send('onidle', p.x, p.y);
+    const cover = ui.rects().filter((r) => r.x === 170 && r.h === 15).pop();
+    const over = (cover.x + cover.w - 263) % 3;
+    assert.ok(over < 0.01 || over > 2.99, name + ': ' + over);
+    assert.ok(cover.x + cover.w >= 174 + name.length * 4.5 + 4);
+  }
+});
+
+test('even the longest name shown in full stays within the panel', () => {
+  const ui = named(['x'.repeat(200), 'Boom']);
+  const p = ui.hit('row1:name');
+  ui.send('onidle', p.x, p.y);
+  const longest = ui.texts().filter((t) => /^x+/.test(t)).sort((a, b) => b.length - a.length)[0];
+  assert.ok(174 + longest.length * 4.5 <= 650, longest.length + ' letters');
+});
+
+test('a name is typed in its column, exactly where it stands, and covers no waveform', () => {
+  for (const names of [['Boom', 'Lav'], ['testing 123', 'tes'], [LONG, 'Lav']]) {
+    const ui = named(names);
+    const before = widths(ui);
+    ui.clickOn('row2:name');
+    ui.texts();
+    const [x, y, w, h] = ui.editor.rect, row = ui.ctx.cell(1);
+    assert.ok(x + w <= before[0] - 2, `the box ends at ${x + w}, the waveforms begin at ${before[0]}`);
+    assert.ok(w >= 60, 'room for a short name: ' + w);
+    assert.ok(y >= row.y && y + h <= row.y + 13.5, 'it keeps to its own row');
+    // as measured in Live: the text stands 1.3 points into the box and 3.25 above a label's line
+    assert.ok(Math.abs(x + 1.3 - row.nameX) < 0.1 && Math.abs(y - (row.y + 1.25)) < 0.1);
+    assert.deepStrictEqual(widths(ui), before, 'nothing moves');
+  }
+});
+
+test('the text box is one line that scrolls, in the colours of what it stands on', () => {
+  const ui = named(['Boom', 'Lav']);
+  ui.theme.live_lcd_bg = [0.9, 0.9, 0.9, 1];
+  ui.texts();
+  ui.clickOn('row1:name');
+  const look = ui.editor.look;
+  assert.deepStrictEqual([look.wordwrap, look.autoscroll], [[0], [1]]);
+  assert.deepStrictEqual(look.bgcolor.flat(), [0.9, 0.9, 0.9, 1]);
+  assert.deepStrictEqual(Array.from(look.textcolor.flat()), Array.from(ui.ctx.C.text));
+});
+
+test('a frame shows what is being typed in, and goes with it', () => {
+  const ui = named(['Boom', 'Lav']);
+  const frames = () => ui.rects().filter((r) => r.x === 170 && Math.abs(r.y - 30.5) < 0.01 && r.h === 14).length;
+  eq(frames(), 0);
+  ui.clickOn('row1:name');
+  eq(frames(), 1);
+  ui.editor.value = 'Boom';
+  ui.send('commitEdit');
+  eq(frames(), 0);
+});
+
+test('waveform blocks keep their width, whatever the room', () => {
+  for (const names of [['Boom', 'Lav'], [LONG, 'Lav']]) {
+    const ui = named(names);
+    const [x, w] = widths(ui), y = ui.hit('row1:wave').y;
+    const blocks = ui.rects().filter((r) => r.x >= x - 0.01 && r.x < x + w && r.y <= y && r.y + r.h >= y && r.h > 2 && r.h < 13 && r.w < 5 && r.w > 1.6);
+    assert.ok(blocks.length > 80, blocks.length + ' blocks');
+    const steps = blocks.slice(1).map((r, i) => r.x - blocks[i].x);
+    assert.ok(Math.max(...steps) - Math.min(...steps) < 0.01);
+    assert.ok(steps[0] > 2.9 && steps[0] < 3.2, 'one every ' + steps[0]);
+    const last = blocks[blocks.length - 1];
+    assert.ok(last.x + last.w <= x + w + 0.01 && last.x + last.w > x + w - 4, 'to the end');
+  }
+});
+
+test('a short loud moment is seen, however many blocks there are', () => {
+  const ui = named(['Boom', 'Lav']);
+  const levels = new Array(192).fill(10);
+  levels[101] = 255;
+  ui.send('wl_wave', 1, 1, ...levels);
+  const y = ui.hit('row1:wave').y;
+  assert.ok(ui.rects().some((r) => r.h >= 9.9 && r.h <= 11 && r.w < 5 && r.y <= y && r.y + r.h >= y));
+});
+
+test('a time is typed exactly where it stands', () => {
+  const ui = ranged();
+  ui.clickOn('timeStart');
+  ui.texts();
+  const [x, y, w, h] = ui.editor.rect, t = ui.ctx.timeBoxes.start, end = ui.ctx.timeBoxes.end;
+  assert.ok(Math.abs(x + 1.3 - t.x) < 0.1 && Math.abs(y - (t.y + 2.75)) < 0.1);
+  assert.ok(x + w <= end.x, 'the end stays readable');
+  assert.ok(h <= 12);
+  assert.deepStrictEqual(Array.from(ui.editor.look.bgcolor.flat()), Array.from(ui.ctx.C.surface));
 });

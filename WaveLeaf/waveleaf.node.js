@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 
 let job = null;
-const WAVE_BINS = 96;
+const WAVE_BINS = 192; // more than there is room to draw, for the widest waveforms
 const MAX_CHANNELS = 32; // as many as the interface lists
 let loads = 0;           // counts files loaded, so late results of an earlier one can be dropped
 let busy = false;        // from the start of an import until its last clip is placed

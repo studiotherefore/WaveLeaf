@@ -90,8 +90,8 @@ function RT(s) { return RX + RW * s / DUR; }
 function RY(i) { return RTOP + RH * (i + 0.5); }
 // o: the interface's view. how: { quiet: [per row], panel: [per row], play: { row, from, at }, range: [from, to], labels }
 function drawRows(g, o, grown, how) {
-  var play = how.play, range = how.range, k = grown(ROWS.length - 1), topL = at(o, 306, 31);
-  var X = function (s, v) { return mix(at(o, 306 + 290 * s / DUR, 0)[0], RT(s), v); };
+  var play = how.play, range = how.range, k = grown(ROWS.length - 1), topL = at(o, UI.forest.WAVE_X, 31);
+  var X = function (s, v) { return mix(at(o, UI.forest.WAVE_X + UI.forest.WAVE_W * s / DUR, 0)[0], RT(s), v); };
   if (range) {
     var y0 = mix(topL[1], RTOP, k), h0 = mix(13 * ROWS.length * o.s, RH * ROWS.length, k), a0 = X(range[0], k), b0 = X(range[1], k);
     g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(a0, y0, b0 - a0, h0);
@@ -165,7 +165,7 @@ function drawTracks(g, t, a) {
       g.fillStyle = 'rgba(255,255,255,' + 0.05 * lane + ')'; g.beginPath(); g.roundRect(24, y, 592, h, 4); g.fill();
       text(g, row.name, 36, mid + 5, 15, WHITE, 'left', lane, 78, 'names/' + row.key);
       // the clip leaves its row in the interface
-      var from = at(BELOW, 306 + 290 * R0 / DUR, 31 + 13 * i + 6.5), fw = 290 * (R1 - R0) / DUR * BELOW.s;
+      var from = at(BELOW, UI.forest.WAVE_X + UI.forest.WAVE_W * R0 / DUR, 31 + 13 * i + 6.5), fw = UI.forest.WAVE_W * (R1 - R0) / DUR * BELOW.s;
       var x = mix(from[0], TX, v), w = mix(fw, TW, v), ch = mix(12, h - 6, v), cy = mix(from[1], mid, v) - 14 * Math.sin(Math.PI * v) * (1 - v), c = mixc(DEV_WAVE, rowColor(i), v);
       g.save(); g.shadowColor = 'rgba(0,0,0,' + 0.45 * Math.sin(Math.PI * v) + ')'; g.shadowBlur = 24; g.fillStyle = rgb(mixc([40, 52, 44], [44, 60, 48], v), span(t, start, start + 0.2)); g.beginPath(); g.roundRect(x, cy - ch / 2, w, ch, 3); g.fill(); g.restore();
       clipBars(g, i, x + 5 * v, cy, w - 10 * v, ch, c, 0.5 * on, played);

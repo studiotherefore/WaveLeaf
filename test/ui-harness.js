@@ -11,6 +11,7 @@ function createUi() {
   const tasks = [];  // scheduled Tasks; run them with runTasks()
   let texts = [];    // what the last paint wrote: { text, x, y }
   let lines = [];    // the straight lines it drew: { from, to, color }
+  let rects = [];    // the plain rectangles: { x, y, w, h, color }
   let pen = [0, 0], ink = [0, 0, 0, 1];
   let now = 1e12;
 
@@ -19,14 +20,16 @@ function createUi() {
     set_source_rgba: (...c) => { ink = c; },
     move_to: (x, y) => { pen = [x, y]; },
     line_to: (x, y) => { lines.push({ from: pen, to: [x, y], color: ink }); pen = [x, y]; },
+    rectangle: (x, y, w, h) => { rects.push({ x, y, w, h, color: ink }); },
     show_text: (t) => { texts.push({ text: String(t), x: pen[0], y: pen[1] }); },
   };
   const mgraphics = new Proxy(drawing, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true });
 
   // the hidden textedit used for typing names
   const editor = {
-    value: '', hidden: 1, rect: null,
+    value: '', hidden: 1, rect: null, look: {},
     setboxattr(name, ...v) {
+      this.look[name] = v;
       if (name === 'hidden') this.hidden = v[0];
       if (name === 'presentation_rect') this.rect = v;
     },
@@ -58,7 +61,7 @@ function createUi() {
   });
   vm.runInContext(fs.readFileSync(path.join(dir, 'waveleaf.ui.js'), 'utf8'), ctx, { filename: 'waveleaf.ui.js' });
 
-  const paint = () => { texts = []; lines = []; ctx.paint(); };
+  const paint = () => { texts = []; lines = []; rects = []; ctx.paint(); };
   const ui = {
     ctx, sent, editor,
     theme: {},       // Live's colours by name; the interface's own where there is none
@@ -83,6 +86,9 @@ function createUi() {
       points.slice(1).forEach((p, i) => ctx.ondrag && ctx.ondrag(...p, i === points.length - 2 ? 0 : 1));
     },
     texts: () => { paint(); return texts.map((t) => t.text); },
+    rects: () => { paint(); return rects; },
+    // where a moment of the recording is on the waveforms
+    waveX(seconds, duration = 75) { paint(); return ctx.WAVE_X + (seconds / duration) * ctx.WAVE_W; },
     // the lines of the leaf in the file column: its bars, the gap along the middle, and the stem
     leaf: () => { paint(); return lines.filter((l) => l.from[0] < 104 && l.to[0] < 104 && l.from[1] < 90); },
     // channels whose rows are on screen

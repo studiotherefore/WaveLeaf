@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/995e7366-48a0-4da4-8469-2b651f0795e0
 
 ## Install
 
-1. Download **`WaveLeaf-0.1.0.zip`** from the [latest release](https://github.com/studiotherefore/WaveLeaf/releases/latest) and unzip it.
+1. Download **`WaveLeaf-0.1.1.zip`** from the [latest release](https://github.com/studiotherefore/WaveLeaf/releases/latest) and unzip it.
 2. Move the whole `WaveLeaf` folder into your User Library, for example into `Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`. Keep its files together: the device needs the ones beside it.
 3. In Live's browser, open **Max for Live**, find **WaveLeaf** and drag it onto a track.
 
@@ -26,10 +26,10 @@ The device takes its colours from Live's theme, so it follows whichever theme yo
 
 1. Drag WaveLeaf onto any track. Audio passes through it untouched.
 2. Drop a WAV on the box at the left, or click **Browse**.
-3. Click a channel's waveform to hear it from that point through the track the device is on; click it again to stop. It plays straight from the recording, for as long as you like, and a stereo pair plays in stereo. The ▶ button plays the last channel you listened to.
+3. Click a channel's waveform to hear it from that point through the track the device is on. It plays straight from the recording, for as long as you like, and a stereo pair plays in stereo. The ▶ button plays every ticked channel together, and stops. Many loud channels are turned down while you listen, so that they don't distort.
 4. To import only part of the recording, drag across any waveform. The range covers every channel. Drag its edges to change it, click its start or end time in the bottom row to type one (`47`, `1:02.5` or `1:02:18`), or click **Clear** to go back to the whole recording. With a range set, ▶ and clicks inside it play up to its end.
 5. Each channel shows a small waveform and its peak level; channels that are silent throughout are unticked for you. With more than 8 channels they are also hidden: click **20 silent hidden** beside the file name to see them, and scroll the list with the mouse wheel or the bar at its right. In a large recording WaveLeaf first reads the quiet channels in full, and says so, before calling any of them silent. Untick any others you don't want. Click the ring at the left of a channel to join it with the next one as a stereo track; the pair then shows as one row with two interlocking rings. Click again to split it. Pairs named L/R in the recorder's metadata are joined automatically.
-6. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file.
+6. Click a channel's name to rename it, type, and press Return. The name is used for the track and the file. A pair keeps the name of its upper channel. A name too long for its column shows in full while you point at it.
 7. Choose **Start** or **Playhead** for where the clips go, then **Import**.
 
 WaveLeaf writes one WAV per track into a folder named `<recording> (WaveLeaf)` beside the source file, appends new audio tracks to the Set, places each clip, turns Warp off, and then checks every clip's start, length and Warp state. The status line reports the result. Use Live's *Collect All and Save* to pull the files into your project.
@@ -40,7 +40,7 @@ The source file is never modified, existing files are never overwritten, and sam
 
 ## Extension version (Live 12 beta only)
 
-`extension/waveleaf-0.1.0.ablx` does the same job as a Live Extension, with no device on a track. It needs the Live 12 Suite beta, 12.4.5 or newer; it has only been tested against a simulated host, not in Live.
+`extension/waveleaf-0.1.1.ablx` does the same job as a Live Extension, with no device on a track. It needs the Live 12 Suite beta, 12.4.5 or newer; it has only been tested against a simulated host, not in Live.
 
 1. Install the Live 12 beta, open Settings, go to Extensions, enable them and install the `.ablx`. Restart Live.
 2. Right-click a track header and choose **Import multichannel WAV…**.
@@ -83,7 +83,7 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 
 ## Status
 
-Working and checked in Live 12.4.17: loading a file by drag and drop, waveforms and peak levels, unticking and hiding silent channels, scrolling through 16 and 32 channels, stereo pairing, renaming, listening straight from the recording, also from a second disk, choosing a range by dragging and by typing, importing at the start and at the playhead, the Warp/alignment check, and following Live's theme. An imported range was identical, byte for byte, to a cut made with ffmpeg. The 16- and 32-channel recordings were made up for the test.
+Working and checked in Live 12.4.17: loading a file by drag and drop, waveforms and peak levels, unticking and hiding silent channels, scrolling through 16 and 32 channels, stereo pairing, renaming, listening straight from the recording, to one channel or to all ticked ones together, also from a second disk, choosing a range by dragging and by typing, importing at the start and at the playhead, the Warp/alignment check, and following Live's theme. An imported range was identical, byte for byte, to a cut made with ffmpeg. The 16- and 32-channel recordings were made up for the test.
 
 Not yet checked in Live: saving and reopening a Set, track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
 
