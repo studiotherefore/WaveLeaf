@@ -165,3 +165,21 @@ test('a failed import does not block the next file', async () => {
   await handlers.inspect(path.join(tmp, 'moved.wav'));
   assert.strictEqual(named('wl_info').length, 1);
 });
+
+test('a full disk is said in plain words, and does not block the next import', async () => {
+  const file = sparse('full disk.wav', 2, 60000, [[1, 0]]);
+  await handlers.inspect(file);
+  sent.length = 0;
+  const real = fs.writeSync;
+  fs.writeSync = () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); };
+  const plan = encodeURIComponent(JSON.stringify({ path: file, channels: [1, 2], pairs: [], names: {} }));
+  try {
+    await handlers.extract(plan);
+  } finally {
+    fs.writeSync = real;
+  }
+  assert.deepStrictEqual(named('wl_error'), [['wl_error', 'The disk is full.']]);
+  await handlers.extract(plan);
+  assert.strictEqual(named('wl_done').length, 1);
+  await handlers.finished();
+});

@@ -13,6 +13,16 @@ function sanitize(name) {
   return String(name).replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
 }
 
+// A disk may take a write in part and say so only through the number it returns. A nearly
+// full HFS+ disk does, and a track would end early without an error.
+function writeAll(fd, data, length) {
+  for (let done = 0; done < length;) {
+    const n = fs.writeSync(fd, data, done, length - done);
+    if (!n) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    done += n;
+  }
+}
+
 // Build the list of output files from a selection.
 // options.channels: array of 1-based channel numbers to import (default all)
 // options.pairs: 'auto' | 'none' | [[left, right], ...]
@@ -171,7 +181,8 @@ async function extract(filePath, options) {
       out.tempPath = out.path + '.part';
       out.fd = fs.openSync(out.tempPath, 'wx');
       created.push(out);
-      fs.writeSync(out.fd, buildHeader(info, out.channels.length, out.dataSize, startFrame));
+      const head = buildHeader(info, out.channels.length, out.dataSize, startFrame);
+      writeAll(out.fd, head, head.length);
     }
 
     const bps = f.bytesPerSample;
@@ -215,7 +226,7 @@ async function extract(filePath, options) {
             for (let i = 0; i < want; i++, ip += block, op += ostep) ob[op] = inBuf[ip];
           }
         }
-        fs.writeSync(out.fd, ob, 0, want * bps * n);
+        writeAll(out.fd, ob, want * bps * n);
       }
       framesDone += want;
       if (options.onProgress) options.onProgress(framesDone / frames);
@@ -223,7 +234,7 @@ async function extract(filePath, options) {
     }
 
     for (const out of plan) {
-      if (out.dataSize % 2) fs.writeSync(out.fd, Buffer.alloc(1));
+      if (out.dataSize % 2) writeAll(out.fd, Buffer.alloc(1), 1);
       fs.closeSync(out.fd);
       out.fd = null;
     }
@@ -255,4 +266,4 @@ async function extract(filePath, options) {
   };
 }
 
-module.exports = { extract, rangeLabel, buildPlan, defaultOutputDir, sanitize };
+module.exports = { extract, writeAll, rangeLabel, buildPlan, defaultOutputDir, sanitize };

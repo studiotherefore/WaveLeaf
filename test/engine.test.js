@@ -491,3 +491,56 @@ test('a temporary preview is never longer than 30 seconds, and needs a start ins
   assert.strictEqual(r.seconds, 30);
   assert.throws(() => preview(file, { left: 1, startFrame: 40000, frames: 10, outPath: out }), /range/i);
 });
+
+// ---------- a disk that is full, or slow to say so ----------
+
+// Runs `job` on a disk that answers each write as `answer(real, length)` says.
+async function onDisk(answer, job) {
+  const real = fs.writeSync;
+  fs.writeSync = (fd, data, from = 0, length = data.length - from) => answer((n) => real(fd, data, from, n), length);
+  try {
+    return await job();
+  } finally {
+    fs.writeSync = real;
+  }
+}
+const inParts = (write, length) => write(Math.ceil(length / 3));
+
+test('a disk that takes a piece in parts still gets every byte', async () => {
+  const spec = { channels: 4, bits: 24, frames: 5000 };
+  const { file } = writeWav(spec);
+  const options = { channels: [1, 2, 3, 4], pairs: [[3, 4]] };
+  const whole = await extract(file, { ...options, outputDir: path.join(tmp, 'at once') });
+  const parts = await onDisk(inParts, () => extract(file, { ...options, outputDir: path.join(tmp, 'in parts') }));
+  assert.equal(parts.outputs.length, 3);
+  parts.outputs.forEach((o, i) => assert.ok(fs.readFileSync(o.path).equals(fs.readFileSync(whole.outputs[i].path)), o.name));
+});
+
+test('a disk that fills up during the last piece is an error, and leaves nothing behind', async () => {
+  const { file } = writeWav({ channels: 2, bits: 16, frames: 5000 });
+  const outputDir = path.join(tmp, 'filling up');
+  let full = false;
+  // Seen on a full HFS+ disk: half is taken without a word, and only the next write fails.
+  const filling = (write, length) => {
+    if (full) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    if (length < 10000) return write(length);
+    full = true;
+    return write(length / 2);
+  };
+  await assert.rejects(onDisk(filling, () => extract(file, { outputDir, channels: [1] })), { code: 'ENOSPC' });
+  assert.ok(!fs.existsSync(outputDir));
+});
+
+test('a disk that takes nothing at all is full', async () => {
+  const { file } = writeWav({ channels: 2, bits: 16, frames: 5000 });
+  await assert.rejects(onDisk((write, length) => (length < 10000 ? write(length) : 0), () => extract(file, { outputDir: path.join(tmp, 'nothing') })), { code: 'ENOSPC' });
+});
+
+test('a preview gets every byte too', async () => {
+  const { file } = writeWav({ channels: 3, bits: 24, frames: 5000 });
+  const options = { left: 1, right: 3, startFrame: 100, frames: 4000 };
+  const whole = path.join(tmp, 'preview at once.wav'), parts = path.join(tmp, 'preview in parts.wav');
+  preview(file, { ...options, outPath: whole });
+  await onDisk(inParts, () => preview(file, { ...options, outPath: parts }));
+  assert.ok(fs.readFileSync(parts).equals(fs.readFileSync(whole)));
+});

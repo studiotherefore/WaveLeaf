@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { inspect, WavError, FORMAT_FLOAT, FORMAT_PCM } = require('./wav');
+const { writeAll } = require('./extract');
 
 const MAX_SECONDS = 30;
 
@@ -48,7 +49,7 @@ function preview(infoOrPath, options) {
   let dst;
   try {
     dst = fs.openSync(options.outPath, 'w');
-    fs.writeSync(dst, head);
+    writeAll(dst, head, head.length);
     const perRead = Math.max(1, Math.floor((4 * 1024 * 1024) / block));
     const inBuf = Buffer.allocUnsafe(perRead * block);
     const outBuf = Buffer.allocUnsafe(perRead * bps * 2);
@@ -63,7 +64,7 @@ function preview(infoOrPath, options) {
         for (let k = 0; k < bps; k++) outBuf[op++] = inBuf[ip + lo + k];
         for (let k = 0; k < bps; k++) outBuf[op++] = inBuf[ip + ro + k];
       }
-      fs.writeSync(dst, outBuf, 0, want * bps * 2);
+      writeAll(dst, outBuf, want * bps * 2);
       done += want;
     }
   } finally {

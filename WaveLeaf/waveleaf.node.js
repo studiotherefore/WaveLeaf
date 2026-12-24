@@ -50,6 +50,10 @@ function fail(e, source) {
     maxApi.outlet('wl_error', 'Cannot find ' + path.basename(source) + '.');
     return;
   }
+  if (e && e.code === 'ENOSPC') {
+    maxApi.outlet('wl_error', 'The disk is full.');
+    return;
+  }
   maxApi.outlet('wl_error', e && e.name === 'WavError' ? e.message : 'Unexpected error: ' + (e && e.stack ? e.stack.split('\n').slice(0, 2).join(' ') : e));
 }
 

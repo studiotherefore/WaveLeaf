@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/995e7366-48a0-4da4-8469-2b651f0795e0
 
 ## Install
 
-1. Download **`WaveLeaf-0.1.2.zip`** from the [latest release](https://github.com/studiotherefore/WaveLeaf/releases/latest) and unzip it.
+1. Download **`WaveLeaf-0.1.3.zip`** from the [latest release](https://github.com/studiotherefore/WaveLeaf/releases/latest) and unzip it.
 2. Move the whole `WaveLeaf` folder into your User Library, for example into `Music/Ableton/User Library/Presets/Audio Effects/Max Audio Effect`. Keep its files together: the device needs the ones beside it.
 3. In Live's browser, open **Max for Live**, find **WaveLeaf** and drag it onto a track.
 
@@ -41,7 +41,7 @@ The source file is never modified, existing files are never overwritten, and sam
 
 ## Extension version (Live 12 beta only)
 
-`extension/waveleaf-0.1.2.ablx` does the same job as a Live Extension, with no device on a track. It needs the Live 12 Suite beta, 12.4.5 or newer; it has only been tested against a simulated host, not in Live.
+`extension/waveleaf-0.1.3.ablx` does the same job as a Live Extension, with no device on a track. It needs the Live 12 Suite beta, 12.4.5 or newer; it has only been tested against a simulated host, not in Live.
 
 1. Install the Live 12 beta, open Settings, go to Extensions, enable them and install the `.ablx`. Restart Live.
 2. Right-click a track header and choose **Import multichannel WAV…**.
