@@ -778,12 +778,15 @@ test('a name that is cut shows whole while the pointer is on it, as in the devic
   ok(!win.texts().includes(long), 'not over the box while it is typed');
 });
 
-test('the device has a button that says what it opens', () => {
+test('Live\'s expand arrow opens the window: before the file name, orange while it is open', () => {
   const ui = createUi();
   load(ui);
-  ok(ui.texts().includes('Window'));
-  const h = ui.ctx.hits.find((e) => e.id === 'window');
-  ok(h.w >= 50 && h.h >= 14, 'large enough to see and to hit');
-  const meta = '10 ch   24-bit   48 kHz   1:40   Sc 12 Tk 5';
-  ok(ui.texts().includes(meta), 'the details still have room');
+  const h = ui.ctx.hits.find((e) => e.id === 'window') || (ui.texts(), ui.ctx.hits.find((e) => e.id === 'window'));
+  ok(h.w >= 18 && h.h >= 16, 'large enough to hit');
+  ok(h.x >= 104 && h.x + h.w <= 128, 'at the left, under the switch in the title bar');
+  const colours = () => { ui.ctx.told = ''; ui.texts(); return Array.from(ui.ctx.arrowInk, (c) => Array.from(c)); };
+  same(colours(), [Array.from(ui.ctx.mix(ui.ctx.C.panel, ui.ctx.C.text, 0.29)), Array.from(ui.ctx.C.text)]);
+  ui.clickOn('window');
+  same(colours(), [Array.from(ui.ctx.C.ctlOn), Array.from(ui.ctx.C.ctlOnFg)]);
+  ok(ui.texts().includes('Market.wav') && ui.texts().includes('10 ch   24-bit   48 kHz   1:40   Sc 12 Tk 5'));
 });

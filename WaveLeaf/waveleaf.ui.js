@@ -1546,23 +1546,26 @@ function detailsText(info) {
   return parts.join('   ');
 }
 
-// Opens and closes the window: a button with a sheet lifting out of the device. Orange while
-// it is open.
-var WINDOW_W = 60;
+// Opens and closes the window: Live's own arrow for a device that has a larger view, as on
+// Spectrum. Live keeps the title bar to itself, so it stands just below, under the switch.
+// Orange while the window is open, like Live's wrench.
+var ARROW = 13;      // its diameter
+var arrowInk = [];   // what it was last drawn with
 
-function windowButton(x, y) {
-  var g = onto;
-  button('window', '', x, y, WINDOW_W, 16, st.window ? closeWindow : openWindow, st.window ? 'on' : 'plain');
-  var ink = st.window ? C.ctlOnFg : C.ctlFg;
-  label('Window', x + 19, y + 11.5, ink);
-  x += 6;
-  y += 3.5;
-  color(ink);
-  g.set_line_width(1.1);
-  var lines = [[4, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 8.5], [0.5, 8.5, 8.5, 8.5], [8.5, 8.5, 8.5, 5], [5.5, 0.5, 8.5, 0.5], [8.5, 0.5, 8.5, 3.5], [8.3, 0.7, 4.2, 4.8]];
+function windowArrow(cx, cy) {
+  var g = onto, d = ARROW;
+  hit('window', cx - 9, cy - 8.5, 19, 17, st.window ? closeWindow : openWindow);
+  arrowInk = st.window ? [C.ctlOn, C.ctlOnFg] : [mix(C.panel, C.text, st.hover === 'window' ? 0.42 : 0.29), C.text];
+  color(arrowInk[0]);
+  g.ellipse(cx - d / 2, cy - d / 2, d, d);
+  g.fill();
+  color(arrowInk[1]);
+  g.set_line_width(1.2);
+  // the stem, the two sides of the head, and the line it rises from, as parts of the diameter
+  var lines = [[0, 0.13, 0, -0.29], [-0.22, -0.08, 0, -0.3], [0.22, -0.08, 0, -0.3], [-0.21, 0.245, 0.21, 0.245]];
   for (var i = 0; i < lines.length; i++) {
-    g.move_to(x + lines[i][0], y + lines[i][1]);
-    g.line_to(x + lines[i][2], y + lines[i][3]);
+    g.move_to(cx + lines[i][0] * d, cy + lines[i][1] * d);
+    g.line_to(cx + lines[i][2] * d, cy + lines[i][3] * d);
     g.stroke();
   }
 }
@@ -1571,8 +1574,8 @@ function windowButton(x, y) {
 function drawFileLine(info, x, right) {
   var g = mgraphics;
   var head = detailsText(info);
-  windowButton(right + 3 - WINDOW_W, 8);
-  right -= WINDOW_W + 9;
+  windowArrow(x + 5.5, 15.5);
+  x += 18;
   labelRight(head, right, 19, C.dim);
   var note = silentText();
   var noteW = note ? g.text_measure(note)[0] : 0;
