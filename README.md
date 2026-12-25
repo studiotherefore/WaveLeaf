@@ -35,7 +35,7 @@ The device takes its colours from Live's theme, so it follows whichever theme yo
 
 ### The window
 
-For many channels or a long recording, click the small icon at the right of the file line. The recording opens in a larger window that stays in front of Live. It does everything the device does, and what you change in one shows in the other. Drag its lower right corner to resize it.
+For many channels or a long recording, click **Window** at the right of the file line. The recording opens in a larger window that stays in front of Live. It does everything the device does, and what you change in one shows in the other. Drag its lower right corner to resize it.
 
 ![The window with a 32-channel recording, zoomed in, with a range](assets/screenshots/window.jpg)
 

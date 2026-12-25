@@ -757,3 +757,33 @@ test('the first time, it asks where to open; afterwards it stays where it was pu
   win.settle();
   eq(win.toPatch.length, n);
 });
+
+// ---------- found by the owner ----------
+
+test('a name that is cut shows whole while the pointer is on it, as in the device', () => {
+  const { ui, win } = both();
+  const long = 'Lavalier microphone of Ana in the kitchen';
+  ui.act('name', 3, encodeURIComponent(long));
+  ok(!win.texts().includes(long), 'its column is narrower');
+  const p = win.hit('name3');
+  win.ctx.onidle(p.x + 5, p.y + 5);
+  ok(win.texts().includes(long));
+  win.ctx.onidle(win.x(50), win.y(3));
+  ok(!win.texts().includes(long));
+  const q = win.hit('name4'); // one that fits is written once
+  win.ctx.onidle(q.x + 5, q.y + 5);
+  eq(win.texts().filter((t) => t === 'Mic 4').length, 1);
+  win.ctx.onidle(p.x + 5, p.y + 5);
+  win.clickOn('name3');
+  ok(!win.texts().includes(long), 'not over the box while it is typed');
+});
+
+test('the device has a button that says what it opens', () => {
+  const ui = createUi();
+  load(ui);
+  ok(ui.texts().includes('Window'));
+  const h = ui.ctx.hits.find((e) => e.id === 'window');
+  ok(h.w >= 50 && h.h >= 14, 'large enough to see and to hit');
+  const meta = '10 ch   24-bit   48 kHz   1:40   Sc 12 Tk 5';
+  ok(ui.texts().includes(meta), 'the details still have room');
+});

@@ -1546,11 +1546,18 @@ function detailsText(info) {
   return parts.join('   ');
 }
 
-// Opens and closes the window: a sheet lifting out of the device. Orange while it is open.
-function windowIcon(x, y) {
+// Opens and closes the window: a button with a sheet lifting out of the device. Orange while
+// it is open.
+var WINDOW_W = 60;
+
+function windowButton(x, y) {
   var g = onto;
-  var hot = hit('window', x - 6, y - 5, 20, 18, st.window ? closeWindow : openWindow);
-  color(st.window ? C.accent : (hot ? C.text : C.dim));
+  button('window', '', x, y, WINDOW_W, 16, st.window ? closeWindow : openWindow, st.window ? 'on' : 'plain');
+  var ink = st.window ? C.ctlOnFg : C.ctlFg;
+  label('Window', x + 19, y + 11.5, ink);
+  x += 6;
+  y += 3.5;
+  color(ink);
   g.set_line_width(1.1);
   var lines = [[4, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 8.5], [0.5, 8.5, 8.5, 8.5], [8.5, 8.5, 8.5, 5], [5.5, 0.5, 8.5, 0.5], [8.5, 0.5, 8.5, 3.5], [8.3, 0.7, 4.2, 4.8]];
   for (var i = 0; i < lines.length; i++) {
@@ -1564,8 +1571,8 @@ function windowIcon(x, y) {
 function drawFileLine(info, x, right) {
   var g = mgraphics;
   var head = detailsText(info);
-  windowIcon(right - 8, 11.5);
-  right -= 20;
+  windowButton(right + 3 - WINDOW_W, 8);
+  right -= WINDOW_W + 9;
   labelRight(head, right, 19, C.dim);
   var note = silentText();
   var noteW = note ? g.text_measure(note)[0] : 0;

@@ -448,6 +448,7 @@ function drawAll(l) {
   drawRows(l);
   fill(l.lx - 1, l.py + 24, 1, l.ph - 26, seam);
   drawScrollbar(l);
+  drawWholeName(l);
   drawButtons(l);
 }
 
@@ -550,6 +551,20 @@ function drawName(r, x, cy, w) {
   }
   if (hot) fill(x - 4, cy - 7, w + 6, 14, C.text, 0.1);
   label(r.name, x, cy + 3.5, r.on ? C.text : C.dim, w);
+}
+
+// A name that is cut, whole, while the pointer is on it. Over what is beside it.
+function drawWholeName(l) {
+  if (st.editing || st.hover.indexOf('name') !== 0) return;
+  for (var i = st.top; i < Math.min(now.rows.length, st.top + l.shown); i++) {
+    var r = now.rows[i], f = fields['name' + r.ch];
+    if ('name' + r.ch !== st.hover || onto.text_measure(r.name)[0] <= f.w) continue;
+    var whole = fit(r.name, l.px + l.pw - 20 - f.x), end = f.x + onto.text_measure(whole)[0] + 8;
+    if (end > l.lx) end = l.lx + Math.ceil((end - l.lx) / STEP) * STEP; // between two bars
+    var y = l.gy + (i - st.top) * l.rowH + l.rowH / 2;
+    fill(f.x - 4, y - 8, end - f.x + 4, 16, mix(C.panel, C.text, 0.13));
+    label(whole, f.x, f.base, r.on ? C.text : C.dim);
+  }
 }
 
 function drawScrollbar(l) {
