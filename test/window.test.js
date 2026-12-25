@@ -790,3 +790,12 @@ test('Live\'s expand arrow opens the window: before the file name, orange while 
   same(colours(), [Array.from(ui.ctx.C.ctlOn), Array.from(ui.ctx.C.ctlOnFg)]);
   ok(ui.texts().includes('Market.wav') && ui.texts().includes('10 ch   24-bit   48 kHz   1:40   Sc 12 Tk 5'));
 });
+
+test('it finds its place in whichever order Max answers, and only once', () => {
+  for (const order of [['wl_screens', 'wl_screen', 'wl_pointer'], ['wl_pointer', 'wl_screens', 'wl_screen'], ['wl_screen', 'wl_pointer', 'wl_screens']]) {
+    const { win } = both();
+    const say = { wl_screens: [0, 0, 1470, 956], wl_screen: [0, 0, 1470, 956], wl_pointer: [425, 749] };
+    order.forEach((name) => win.ctx[name](...say[name]));
+    same(win.toPatch.filter((m) => m[1] === 'size'), [['window', 'size', 265, 217, 1205, 739]], order.join());
+  }
+});

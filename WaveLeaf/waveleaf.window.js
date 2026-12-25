@@ -91,21 +91,29 @@ function wl_state(text) {
   redraw();
 }
 
-// The answers to 'where', in this order: the pointer, the bounds of all screens, and the
-// main screen. A window that is not open yet can't be placed, so this comes just after.
+// The answers to 'where': the pointer, the bounds of all screens, and the main screen. Max
+// gives them in any order. A window that is not open yet can't be placed, so this comes just
+// after it has opened.
 function wl_pointer(x, y) {
-  st.pointed = [x, y];
+  st.pointer0 = [x, y];
+  place();
 }
 
 function wl_screens() {
   st.screens = arrayfromargs(arguments);
+  place();
 }
 
 function wl_screen() {
-  var main = arrayfromargs(arguments);
-  if (!st.pointed || main.length !== 4) return;
-  outlet.apply(this, [1, 'window', 'size'].concat(placeOn(main, st.screens || main, st.pointed, st.size)));
+  st.screen = arrayfromargs(arguments);
+  place();
+}
+
+function place() {
+  if (!st.pointer0 || !st.screens || !st.screen) return;
+  outlet.apply(this, [1, 'window', 'size'].concat(placeOn(st.screen, st.screens, st.pointer0, st.size)));
   outlet(1, 'window', 'exec');
+  st.pointer0 = st.screens = st.screen = null;
 }
 
 function wl_at(at) {

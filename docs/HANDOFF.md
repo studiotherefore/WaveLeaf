@@ -43,7 +43,7 @@ Repository: https://github.com/studiotherefore/WaveLeaf (public, MIT). Local fol
 | `tools/build-device.js`, `tools/build-extension.js` | Generate the device's patch and the extension's package. |
 | `video/`, `tools/render-video.js`, `tools/build-video-sound.js`, `tools/video-text.js`, `tools/video-script.js` | The introduction video, drawn from code. See `video/README.md` and `video/sound/README.md`. |
 | `tools/build-icon.js` | Generates the icon SVG. PNG and `.icns` export steps are in the README. |
-| `test/` | `node --test test/*.test.js`. 275 tests, all passing. `ui-harness.js` stands in for Max, so the real interface script can be clicked, dragged and drawn without Live. |
+| `test/` | `node --test test/*.test.js`. 276 tests, all passing. `ui-harness.js` stands in for Max, so the real interface script can be clicked, dragged and drawn without Live. |
 
 Not in git on purpose: `MixPre-sample.wav` (the only real recording available, 6 channels, 24-bit, 48 kHz, 75 s, no metadata), the `MixPre-sample (WaveLeaf)` folder of split files, `waveleaf-interface.jpg`, `waveleaf-dialog.jpg`, the video's sound files, everything in `video/out/` and `release/`, and a `screenshots/` folder the owner created. Git does not ignore `screenshots/`, so it always shows as untracked: never add it, and don't use `git add -A`. A fresh clone has none of these. The sound files cannot be made again exactly; the rest of `video/out/` and `release/` can, except the older versions kept there.
 
@@ -72,7 +72,7 @@ Not in git on purpose: `MixPre-sample.wav` (the only real recording available, 6
 - Not tried: a second screen, a theme other than the owner's in Live.
 - The owner tried it by hand on 25 December. Missing were: the whole of a cut name under the pointer (now `drawWholeName()`), something in the device that is seen as a button (now `windowArrow()`: Live's own expand arrow, the owner's idea, before the file name and orange while the window is open; a Max device can't put anything in Live's title bar or open Live's larger view), and hiding together with real plug-ins. Compared with a VST3 beside it: with another program in front both hide, with Live minimised both stay; Live's View > Plug-In Windows hides only the plug-in, and nothing in Max's documentation tells a device about it.
 - Decided by the owner on 25 December: the window stays open when another track is selected. An import selects the new audio track, so a window that follows its own track would vanish after every import.
-- A window can be placed only once it is open, so it moves to its place just after opening the first time.
+- A window can be placed only once it is open, so it moves to its place just after opening the first time. `screensize` answered before `mousestate` in Live, although asked after it, so `place()` waits for all three answers.
 - `test/ui-harness.js` joins both scripts as the patch does (`createWindow(ui)`).
 
 ## How the extension works
