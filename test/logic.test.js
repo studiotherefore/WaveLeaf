@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const {
   formatTime, parseTime, timeAt, makeRange, setEdge, edgeAt, playSpan,
   buildRows, canPair, toUntick, importPlan, clampScroll,
+  CLOSEST, wholeView, zoomView, moveView, viewX, viewTime, viewTicks, grabStrip, pageView,
 } = require('../WaveLeaf/waveleaf.logic');
 
 const eq = assert.strictEqual;
@@ -149,4 +150,65 @@ test('scrolling stops at the last full page', () => {
   eq(clampScroll(3, 12), 3);
   eq(clampScroll(-1, 12), 0);
   eq(clampScroll(3, 6), 0);
+});
+
+// ---------- the window: which part of the recording is in view ----------
+
+const V = (start, end) => ({ start, end });
+
+test('the view begins as the whole recording, and zoom keeps the time under the pointer', () => {
+  same(wholeView(75.1), V(0, 75.1));
+  same(zoomView(V(0, 100), 0.5, 25, 100), V(12.5, 62.5));
+});
+
+test('the closest view is 6 seconds, the widest the recording', () => {
+  eq(CLOSEST, 6);
+  const near = zoomView(V(0, 8), 0.1, 4, 100);
+  eq(near.end - near.start, 6);
+  same(zoomView(V(40, 60), 99, 50, 100), V(0, 100));
+});
+
+test('a recording shorter than that is always whole', () => {
+  same(zoomView(V(0, 2), 0.5, 1, 2), V(0, 2));
+  same(moveView(V(0, 2), 5, 2), V(0, 2));
+});
+
+test('moving stops at both ends', () => {
+  same(moveView(V(10, 20), -50, 100), V(0, 10));
+  same(moveView(V(10, 20), 500, 100), V(90, 100));
+});
+
+test('a place on the screen is a time to 0.1 s, or 0.01 s with less than a minute in view', () => {
+  eq(viewTime(333, 1000, V(0, 100), 100), 33.3);
+  eq(viewTime(333, 1000, V(10, 20), 100), 13.33);
+  eq(viewX(15, 1000, V(10, 20)), 500);
+});
+
+test('the last pixels are the exact end only where the end is in view, and nothing is outside', () => {
+  eq(viewTime(999, 1000, V(0, 75.123), 75.123), 75.123);
+  eq(viewTime(1, 1000, V(0, 75.123), 75.123), 0);
+  eq(viewTime(999, 1000, V(10, 20), 100), 19.99);
+  eq(viewTime(-400, 1000, V(10, 20), 100), 10);
+  eq(viewTime(1400, 1000, V(10, 20), 100), 20);
+});
+
+test('the time scale has round steps with room for their numbers', () => {
+  same(viewTicks(V(0, 12), 677).map((t) => t.time), [0, 2, 4, 6, 8, 10, 12]);
+  const ticks = viewTicks(V(268, 392), 640);
+  same(ticks.map((t) => t.time), [270, 285, 300, 315, 330, 345, 360, 375, 390]);
+  eq(Math.round(ticks[0].x), 10);
+  assert.ok(viewTicks(V(0, 36000), 300).length < 5);
+});
+
+test('the strip is held by the sides of its frame, by its middle, or not at all', () => {
+  const held = (x) => grabStrip(x, 1000, V(40, 60), 100);
+  same([held(300), held(395), held(405), held(500), held(596), held(605), held(700)], ['', 'start', 'start', 'move', 'end', 'end', '']);
+  eq(grabStrip(503, 1000, V(500, 506), 1000), 'move', 'a small frame still has a middle');
+});
+
+test('the view turns the page when the sound leaves it, and stays where the user has gone', () => {
+  same(pageView(V(10, 20), 20.1, 100), V(20, 30));
+  same(pageView(V(10, 20), 15, 100), V(10, 20));
+  same(pageView(V(10, 20), 40, 100), V(10, 20), 'scrolled elsewhere');
+  same(pageView(V(90, 100), 100, 100), V(90, 100), 'the end');
 });

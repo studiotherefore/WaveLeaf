@@ -148,10 +148,89 @@ function clampScroll(top, rowCount) {
   return Math.max(0, Math.min(top, rowCount - VISIBLE_ROWS));
 }
 
+// ---------- the window's view ----------
+// Which part of the recording the window shows: { start, end } in seconds.
+
+var CLOSEST = 6;          // seconds in view at the closest zoom
+var FINE_BELOW = 60;      // with less than this in view, times are taken to 0.01 s instead of 0.1 s
+var TICK_ROOM = 74;       // pixels from one number on the time scale to the next, at least
+var TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 18000];
+var FRAME_LEAST = 6;      // the strip's frame is never drawn narrower
+var SIDE_REACH = 8;       // pixels outside the frame that still take its side
+
+function keep(v, a, b) {
+  return Math.max(a, Math.min(b, v));
+}
+
+function wholeView(duration) {
+  return { start: 0, end: duration };
+}
+
+function placeView(start, length, duration) {
+  start = keep(start, 0, duration - length);
+  return { start: start, end: start + length };
+}
+
+function zoomView(view, factor, centre, duration) {
+  var was = view.end - view.start;
+  var length = keep(was * factor, Math.min(CLOSEST, duration), duration);
+  return placeView(centre - (centre - view.start) / was * length, length, duration);
+}
+
+function moveView(view, seconds, duration) {
+  return placeView(view.start + seconds, view.end - view.start, duration);
+}
+
+function viewX(time, width, view) {
+  return (time - view.start) / (view.end - view.start) * width;
+}
+
+function viewTime(x, width, view, duration) {
+  if (view.start <= 0 && x <= END_SNAP) return 0;
+  if (view.end >= duration && x >= width - END_SNAP) return duration;
+  var length = view.end - view.start;
+  var steps = length < FINE_BELOW ? 100 : 10;
+  return keep(Math.round((view.start + x / width * length) * steps) / steps, view.start, view.end);
+}
+
+function viewTicks(view, width) {
+  var length = view.end - view.start;
+  var step = TICK_STEPS[TICK_STEPS.length - 1];
+  for (var i = 0; i < TICK_STEPS.length; i++) {
+    if (TICK_STEPS[i] / length * width >= TICK_ROOM) {
+      step = TICK_STEPS[i];
+      break;
+    }
+  }
+  var out = [];
+  for (var t = Math.max(0, Math.ceil(view.start / step - 1e-9)) * step; t <= view.end + 1e-9; t += step) out.push({ time: t, x: viewX(t, width, view) });
+  return out;
+}
+
+// What a press at x on the strip takes hold of: a side of the frame, the frame ('move'), or
+// '' beside it. The sides reach mostly outwards, so that a small frame still has a middle.
+function grabStrip(x, width, view, duration) {
+  var a = view.start / duration * width;
+  var b = Math.max(a + FRAME_LEAST, view.end / duration * width);
+  var inwards = Math.min(SIDE_REACH, (b - a) / 4);
+  if (x < a - SIDE_REACH || x > b + SIDE_REACH) return '';
+  if (x <= a + inwards) return 'start';
+  if (x >= b - inwards) return 'end';
+  return 'move';
+}
+
+// The view while the sound goes on: the next page once it has just left this one.
+function pageView(view, at, duration) {
+  if (at < view.end || at - view.end >= 1 || view.end >= duration) return view;
+  return moveView(view, view.end - view.start, duration);
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     formatTime: formatTime, parseTime: parseTime, timeAt: timeAt, makeRange: makeRange, setEdge: setEdge,
     edgeAt: edgeAt, playSpan: playSpan, buildRows: buildRows, canPair: canPair, toUntick: toUntick,
-    importPlan: importPlan, clampScroll: clampScroll
+    importPlan: importPlan, clampScroll: clampScroll,
+    CLOSEST: CLOSEST, wholeView: wholeView, zoomView: zoomView, moveView: moveView, viewX: viewX, viewTime: viewTime,
+    viewTicks: viewTicks, grabStrip: grabStrip, pageView: pageView
   };
 }
