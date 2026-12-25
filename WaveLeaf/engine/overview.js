@@ -104,4 +104,4 @@ async function scanChannels(info, channels, options) {
   return { peaks, max };
 }
 
-module.exports = { overview, scanChannels, SILENT };
+module.exports = { overview, scanChannels, peakOf, SILENT };

@@ -17,7 +17,7 @@ const all = fs.readdirSync(top, { recursive: true, withFileTypes: true }).filter
 
 test('it is named after its version and holds one folder, WaveLeaf, with only these files', () => {
   assert.match(path.basename(zip), /^WaveLeaf-\d+\.\d+\.\d+\.zip$/);
-  assert.deepStrictEqual(all, ['Install.txt', 'LICENSE', 'WaveLeaf.amxd', 'engine/cli.js', 'engine/extract.js', 'engine/overview.js', 'engine/preview.js', 'engine/wav.js',
+  assert.deepStrictEqual(all, ['Install.txt', 'LICENSE', 'WaveLeaf.amxd', 'engine/cli.js', 'engine/extract.js', 'engine/levels.js', 'engine/overview.js', 'engine/preview.js', 'engine/wav.js',
     'waveleaf.draw.js', 'waveleaf.logic.js', 'waveleaf.node.js', 'waveleaf.ui.js'].map((f) => 'WaveLeaf/' + f));
 });
 

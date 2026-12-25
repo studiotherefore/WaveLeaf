@@ -183,3 +183,67 @@ test('a full disk is said in plain words, and does not block the next import', a
   assert.strictEqual(named('wl_done').length, 1);
   await handlers.finished();
 });
+
+// ---------- the window's levels ----------
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 40));
+const lane = (ask, ch) => sent.filter((m) => m[0] === 'wl_lane' && m[1] === ask && m[2] === ch).map((m) => m.slice(3))[0];
+
+test('a stretch is answered at once from the coarse levels, and finely after the read', async () => {
+  const file = sparse('fine.wav', 3, 48000 * 9 * 20, [[2, 48000 * 10 + 100]]); // 20 seconds, one click at 10 s
+  await handlers.inspect(file);
+  sent.length = 0;
+  await handlers.lanes(1, 9, 11, 200, 1, 2);
+  assert.strictEqual(lane(1, 1).length, 200);
+  assert.ok(lane(1, 2).filter(Boolean).length >= 8, 'coarse: a fifth of the 2 seconds or so');
+  const ready = until('wl_fine');
+  handlers.window(1);
+  assert.deepStrictEqual(await ready, ['wl_fine', 0]);
+  assert.deepStrictEqual(await until('wl_fine'), ['wl_fine', 1]);
+  await handlers.lanes(2, 9, 11, 200, 1, 2);
+  assert.deepStrictEqual(lane(2, 2).map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [100, 101], 'finely: one fiftieth of a second');
+  await handlers.strip(3, 100);
+  const strip = named('wl_strip').pop();
+  assert.deepStrictEqual([strip[1], strip.length], [3, 102]);
+  handlers.window(0);
+});
+
+test('opened again for the same recording it is ready without a read', async () => {
+  sent.length = 0;
+  handlers.window(1);
+  await settled();
+  assert.deepStrictEqual(named('wl_fine'), [['wl_fine', 1]]);
+  handlers.window(0);
+});
+
+test('the read rests during listening, and ends with the window', async () => {
+  const file = sparse('rest.wav', 32, 60 * 1024 * 1024, [[1, 0]]);
+  await handlers.inspect(file);
+  sent.length = 0;
+  handlers.window(1);
+  handlers.rest(1);
+  await settled();
+  assert.deepStrictEqual(named('wl_fine'), [['wl_fine', 0]]);
+  const ready = until('wl_fine');
+  handlers.rest(0);
+  assert.deepStrictEqual(await ready, ['wl_fine', 1]);
+  handlers.window(0);
+  await handlers.inspect(sparse('rest 2.wav', 32, 60 * 1024 * 1024, [[1, 0]]));
+  sent.length = 0;
+  handlers.window(1);
+  handlers.window(0);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepStrictEqual(named('wl_fine'), [['wl_fine', 0]], 'no result after closing');
+});
+
+test('another recording in an open window is read in its turn', async () => {
+  handlers.window(1);
+  const done = new Promise((resolve) => { onSend = (m) => { if (m[0] === 'wl_fine' && m[1] === 1) resolve(); }; });
+  sent.length = 0;
+  await handlers.inspect(sparse('next.wav', 2, 48000 * 6 * 5, [[1, 48000]]));
+  await done;
+  await handlers.lanes(9, 0, 5, 50, 1);
+  assert.deepStrictEqual(lane(9, 1).map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [10]);
+  handlers.window(0);
+});
+

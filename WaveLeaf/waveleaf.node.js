@@ -6,6 +6,7 @@ const { inspect } = require('./engine/wav');
 const { extract, defaultOutputDir } = require('./engine/extract');
 const { overview, scanChannels, SILENT } = require('./engine/overview');
 const { preview } = require('./engine/preview');
+const { readLevels, barsOf, meanBars, drawn } = require('./engine/levels');
 const os = require('os');
 const path = require('path');
 
@@ -16,6 +17,13 @@ let loads = 0;           // counts files loaded, so late results of an earlier o
 let busy = false;        // from the start of an import until its last clip is placed
 let lastFile = '';       // the recording on screen
 let check = null;        // the running silence check: { cancelled }
+// For the window: levels to zoom into. Before they are read, it gets the coarse ones.
+const FINE_PER_SECOND = 50;
+let shown = null;        // the recording on screen: { load, info, coarse, fine }, both { perSecond, levels: { [channel]: levels } }
+let windowOpen = false;
+let listening = false;   // told by the interface while the window is open
+let reading = null;      // the running read: { cancelled, resting }
+let wake = null;         // ends its rest
 
 function bootVolumeName() {
   try {
@@ -60,8 +68,7 @@ function fail(e, source) {
 // Waveform message for one channel: number, peak (linear), then WAVE_BINS levels from
 // 0 to 255 on a 48 dB scale.
 function sendWave(channel, peak, peaks) {
-  const levels = Array.from(peaks, (v) => (v > 0 ? Math.max(0, Math.min(255, Math.round(((20 * Math.log10(v) + 48) / 48) * 255))) : 0));
-  return maxApi.outlet('wl_wave', channel, peak, ...levels);
+  return maxApi.outlet('wl_wave', channel, peak, ...Array.from(peaks, drawn));
 }
 
 // Reads quiet-looking channels in full, corrects those that do have sound, and names the
@@ -76,7 +83,10 @@ async function checkQuiet(info, channels, load) {
     for (const c of channels) {
       if (load !== loads) return;
       if (r.max[c] < SILENT) silent.push(c);
-      else await sendWave(c, r.max[c], r.peaks[c]);
+      else {
+        if (shown && shown.load === load) shown.coarse.levels[c] = r.peaks[c];
+        await sendWave(c, r.max[c], r.peaks[c]);
+      }
     }
   } catch (e) {
     silent.length = 0;
@@ -94,6 +104,8 @@ async function doInspect(file) {
     if (check) check.cancelled = true;
     check = null;
     lastFile = file;
+    stopReading();
+    shown = null;
     const f = info.format;
     const payload = {
       path: info.path,
@@ -117,6 +129,7 @@ async function doInspect(file) {
     try {
       if (load !== loads) return;
       const o = overview(info, WAVE_BINS);
+      shown = { load, info, coarse: { perSecond: o.bins / info.duration, levels: Object.fromEntries(o.peaks.map((p, i) => [i + 1, p])) }, fine: null };
       const quiet = [];
       for (let c = 1; c <= Math.min(f.channels, MAX_CHANNELS); c++) {
         if (load !== loads) return;
@@ -126,6 +139,7 @@ async function doInspect(file) {
       if (load !== loads) return;
       await maxApi.outlet('wl_waves_done', quiet.length);
       if (quiet.length && load === loads) checkQuiet(info, quiet, load); // carries on in the background
+      if (windowOpen && load === loads) readFine();
     } catch (e) {
       console.error('overview failed', e);
     }
@@ -137,6 +151,68 @@ maxApi.addHandler('inspect', (...parts) => doInspect(parts.join(' ')));
 // The interface has placed the last clip, or given up.
 maxApi.addHandler('finished', () => {
   busy = false;
+  restOrGoOn();
+});
+
+// ---------- levels for the window ----------
+
+function stopReading() {
+  if (reading) reading.cancelled = true;
+  reading = null;
+  if (wake) wake();
+  wake = null;
+}
+
+// Listening and importing come first: a slow disk should not have to serve both.
+function restOrGoOn() {
+  const should = listening || busy;
+  if (reading && should && !reading.resting) reading.resting = new Promise((resolve) => (wake = resolve));
+  if (reading && !should && reading.resting) {
+    reading.resting = null;
+    wake();
+    wake = null;
+  }
+}
+
+// wl_fine 0: the levels are being read. wl_fine 1: the window can ask again.
+async function readFine() {
+  const mine = shown;
+  if (!mine || reading) return;
+  if (mine.fine) return maxApi.outlet('wl_fine', 1);
+  const signal = (reading = { cancelled: false, resting: null });
+  restOrGoOn();
+  maxApi.outlet('wl_fine', 0);
+  try {
+    const fine = await readLevels(mine.info, { perSecond: FINE_PER_SECOND, signal });
+    if (!fine) return;
+    mine.fine = fine;
+  } catch (e) {
+    console.error('reading levels failed', e); // the coarse ones stay
+  }
+  if (reading !== signal) return;
+  reading = null;
+  maxApi.outlet('wl_fine', 1);
+}
+
+maxApi.addHandler('window', (open) => {
+  windowOpen = !!open;
+  listening = false;
+  if (windowOpen) return void readFine();
+  stopReading();
+});
+maxApi.addHandler('rest', (on) => {
+  listening = !!on;
+  restOrGoOn();
+});
+// `ask` comes back with the answer, so that the window can tell a late one.
+maxApi.addHandler('lanes', async (ask, start, end, bars, ...channels) => {
+  const from = shown && (shown.fine || shown.coarse);
+  if (!from) return;
+  for (const c of channels) if (from.levels[c]) await maxApi.outlet('wl_lane', ask, c, ...barsOf(from.levels[c], from.perSecond, start, end, bars));
+});
+maxApi.addHandler('strip', async (ask, bars) => {
+  const from = shown && (shown.fine || shown.coarse);
+  if (from) await maxApi.outlet('wl_strip', ask, ...meanBars(Object.values(from.levels).slice(0, MAX_CHANNELS), from.perSecond, shown.info.duration, bars));
 });
 // Listening normally plays the recording itself. If the player cannot, the interface asks
 // for a short stereo file of one channel (or pair) instead. Times are seconds.
@@ -176,6 +252,7 @@ maxApi.addHandler('extract', async (planText) => {
   const signal = { cancelled: false };
   job = signal;
   busy = true;
+  restOrGoOn();
   let source = '';
   try {
     const plan = JSON.parse(decodeURIComponent(String(planText)));
@@ -206,6 +283,7 @@ maxApi.addHandler('extract', async (planText) => {
     await maxApi.outlet('wl_done', encodeURIComponent(JSON.stringify({ duration: result.duration, outputDir: result.outputDir, count: result.outputs.length })));
   } catch (e) {
     busy = false;
+    restOrGoOn();
     fail(e, source);
   } finally {
     job = null;

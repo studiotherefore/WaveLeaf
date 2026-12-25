@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const { extract, rangeLabel } = require('../WaveLeaf/engine/extract');
 const { overview, scanChannels, SILENT } = require('../WaveLeaf/engine/overview');
 const { preview } = require('../WaveLeaf/engine/preview');
+const { readLevels, barsOf, meanBars } = require('../WaveLeaf/engine/levels');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'waveleaf-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -543,4 +544,65 @@ test('a preview gets every byte too', async () => {
   preview(file, { ...options, outPath: whole });
   await onDisk(inParts, () => preview(file, { ...options, outPath: parts }));
   assert.ok(fs.readFileSync(parts).equals(fs.readFileSync(whole)));
+});
+
+// ---------- fine levels, for the window ----------
+
+test('fine levels are the highest level in each fiftieth of a second', async () => {
+  const spec = { channels: 5, bits: 24, frames: 100001 };
+  const info = inspect(writeWav(spec).file);
+  const fine = await readLevels(info, { perSecond: 50 });
+  eq(fine.levels[1].length, Math.ceil(info.duration * 50));
+  const bins = fine.levels[1].length;
+  const r = await scanChannels(info, [1, 2, 3, 4, 5], { bins });
+  for (const c of [1, 2, 3, 4, 5]) assert.deepEqual(fine.levels[c], r.peaks[c]);
+  eq(fine.perSecond, bins / info.duration);
+});
+const eq = assert.strictEqual;
+const openFiles = (file) => {
+  try { return execFileSync('/usr/sbin/lsof', ['-a', '-p', String(process.pid), file], { encoding: 'utf8' }).split('\n').length - 2; } catch (_) { return 0; }
+};
+
+test('while it rests the file is closed, and afterwards nothing is missing', async () => {
+  const { file } = writeWav({ channels: 32, bits: 24, frames: 200000 });
+  const info = inspect(file), signal = { cancelled: false, resting: null };
+  let wake;
+  signal.resting = new Promise((resolve) => (wake = resolve));
+  const reading = readLevels(info, { perSecond: 50, signal, blockBytes: 1 << 20 });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  eq(openFiles(file), 0);
+  signal.resting = null;
+  wake();
+  const got = await reading;
+  assert.deepEqual(got.levels, (await readLevels(info, { perSecond: 50 })).levels);
+});
+
+test('a cancelled read ends without a result, also while it rests', async () => {
+  const info = inspect(writeWav({ channels: 32, bits: 24, frames: 200000 }).file);
+  const signal = { cancelled: false };
+  const reading = readLevels(info, { perSecond: 50, signal, blockBytes: 1 << 20 });
+  signal.cancelled = true;
+  eq(await reading, null);
+  let wake;
+  const other = { cancelled: false, resting: new Promise((resolve) => (wake = resolve)) };
+  const second = readLevels(info, { perSecond: 50, signal: other });
+  other.cancelled = true;
+  wake();
+  eq(await second, null);
+});
+
+test('bars take the highest level under them, on a scale of 48 dB', () => {
+  const levels = Float32Array.from([0, 1, 0.5, 0.001, 0, 0.5]);
+  assert.deepEqual(barsOf(levels, 1, 0, 6, 6), [0, 255, 223, 0, 0, 223]);
+  assert.deepEqual(barsOf(levels, 1, 0, 6, 3), [255, 223, 223]);
+  assert.deepEqual(barsOf(levels, 1, 1, 2, 4), [255, 255, 255, 255], 'closer than the levels are');
+  assert.deepEqual(barsOf(levels, 1, 4, 8, 4), [0, 223, 0, 0], 'nothing after the end');
+});
+
+test('the strip shows where much is going on, from low to high', () => {
+  const quiet = new Float32Array(4).fill(0.01), a = Float32Array.from([0, 1, 1, 0]), b = Float32Array.from([0, 1, 0, 0]);
+  const strip = meanBars([a, b, quiet], 1, 4, 4);
+  eq(strip.length, 4);
+  assert.ok(strip[1] === 255 && strip[2] < strip[1] && strip[0] < strip[2] && strip[0] > 0);
+  assert.deepEqual(meanBars([], 1, 4, 4), [0, 0, 0, 0]);
 });
