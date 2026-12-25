@@ -1,11 +1,11 @@
 # WaveLeaf handoff
 
-Last updated 2026-12-25, with version 0.2.0 tried in Live from its zip and accepted by the owner, not published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
+Last updated 2026-12-25, with version 0.2.0 published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
 
-## Where things stand (24 December 2026)
+## Where things stand (25 December 2026)
 
-- Version 0.2.0 is on the local `main`, not pushed and not published. It ran in Live by script, and the owner tried it by hand on 25 December (sound, S and zoom are right). The same day the zip was installed in the owner's User Library, with their OK, in place of 0.1.2 (kept in `release/WaveLeaf 0.1.2, from the User Library`). A Set saved with 0.1.2 opened in it with everything: the pair, a typed name, an unticked channel and the range. That try found one mistake, now fixed and in the zip: the first time, the window did not open in the middle of the screen, because Max answered the questions about screen and pointer in another order (`place()` in `waveleaf.window.js` waits for all three). `release/WaveLeaf-0.2.0.zip` and `release/notes-0.2.0.md` are ready. New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
-- Version 0.1.2 of the device is public: https://github.com/studiotherefore/WaveLeaf/releases/tag/v0.1.2. New in it: the Set remembers the recording and every choice, and Undo and Redo work in the device. The introduction video plays in the README and on the page of 0.1.0; it shows the interface of 0.1.0.
+- Version 0.2.0 of the device is public: https://github.com/studiotherefore/WaveLeaf/releases/tag/v0.2.0. The public download was compared with the tested zip: identical. It ran in Live by script, and the owner tried it by hand on 25 December (sound, S and zoom are right). The same day the zip was installed in the owner's User Library, with their OK, in place of 0.1.2 (kept in `release/WaveLeaf 0.1.2, from the User Library`). A Set saved with 0.1.2 opened in it with everything: the pair, a typed name, an unticked channel and the range. That try found one mistake, now fixed and in the zip: the first time, the window did not open in the middle of the screen, because Max answered the questions about screen and pointer in another order (`place()` in `waveleaf.window.js` waits for all three). New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
+- Version 0.1.2 came out on 24 December. New in it: the Set remembers the recording and every choice, and Undo and Redo work in the device. The introduction video plays in the README and on the page of 0.1.0; it shows the interface of 0.1.0.
 - All code of the device is on `main`, with no half-finished work. 276 tests pass.
 - Two checks wait for the owner: a file straight from a real recorder, and a light theme.
 
@@ -132,12 +132,11 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 
 ## What is next
 
-1. Publish 0.2.0: everything is ready and tried. Read `release/notes-0.2.0.md` first, the owner may have edited it, then ask before pushing and publishing.
-2. The next release, when there is something new: see Making a release.
-3. Check the device under light themes.
-4. When the owner has the Live 12 or 13 beta: test the extension, then move it to the official SDK.
-5. Live 13: the bundled Max adds new theme colours and restyled standard objects. Colours will follow automatically; button shapes are drawn by WaveLeaf and will not. Replacing the drawn buttons with Live's standard button objects would fix that, at the cost of restructuring the patch.
-6. Ideas not started: narrowing the device (664 px is wide for a utility), joining recordings the recorder split across files, outputs over 4 GB, a standalone app.
+1. The next release, when there is something new: see Making a release.
+2. Check the device under light themes.
+3. When the owner has the Live 12 or 13 beta: test the extension, then move it to the official SDK.
+4. Live 13: the bundled Max adds new theme colours and restyled standard objects. Colours will follow automatically; button shapes are drawn by WaveLeaf and will not. Replacing the drawn buttons with Live's standard button objects would fix that, at the cost of restructuring the patch.
+5. Ideas not started: narrowing the device (664 px is wide for a utility), joining recordings the recorder split across files, outputs over 4 GB, a standalone app.
 
 ## Making a release
 
