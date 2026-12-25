@@ -142,6 +142,7 @@ async function doInspect(file) {
       if (windowOpen && load === loads) readFine();
     } catch (e) {
       console.error('overview failed', e);
+      if (windowOpen) maxApi.outlet('wl_fine', 1); // there is nothing to wait for
     }
   } catch (e) {
     fail(e, toPosix(file));

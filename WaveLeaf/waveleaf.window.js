@@ -37,9 +37,12 @@ var st = {
   size: [940, 522],
   low: 0                 // ticks that it has been too small
 };
+var SOLO = [0.5, 0.74, 0.94, 1];           // Live's blue for S, on the display, which is dark in every theme
+var SOLO_ON_LIGHT = [0.04, 0.33, 0.56, 1]; // on a light surface
 var fields = {};         // where names and times that can be typed were last drawn
 var stale = true;        // the stored picture no longer shows what is there
-var picture = null;
+var picture = null;      // what stands still, as an Image
+var canvas = null;       // what it is drawn on: { on, w, h }
 var theme = '';
 var askTask = null;
 
@@ -72,6 +75,7 @@ function wl_state(text) {
   if (!s.play) st.at = s.head;
   else if (!before || !before.play || before.play.start !== s.play.start) st.at = s.play.start;
   st.top = Math.max(0, Math.min(st.top, s.rows.length - layout().shown));
+  if (st.editing && !stillThere(st.editing)) endEdit();
   follow();
   wantLevels();
   redraw();
@@ -87,9 +91,17 @@ function wl_at(at) {
   mgraphics.redraw();
 }
 
-// The device is about to close the window: what is being typed still counts.
-function wl_closing() {
+// Something was clicked in the device, or it is about to close the window: what is being
+// typed still counts.
+function wl_commit() {
   commitEdit();
+}
+
+// Whether what is being typed is still on screen: the row of the name, or a range.
+function stillThere(e) {
+  if (e.what !== 'name') return !!now.range;
+  for (var i = st.top; i < Math.min(now.rows.length, st.top + layout().shown); i++) if (now.rows[i].ch === e.ch) return true;
+  return false;
 }
 
 // ---------- levels ----------
@@ -176,9 +188,13 @@ function look() {
   }
   st.open = true;
   var l = wind.location, w = l[2] - l[0], h = l[3] - l[1];
+  var same = st.seen && w === st.seen[0] && h === st.seen[1];
+  st.seen = [w, h];
   if (w < SMALLEST[0] || h < SMALLEST[1]) {
-    // once the corner has been let go
-    if (++st.low === 4) {
+    // once the corner has been let go: the size has been the same for a while
+    st.low = same ? st.low + 1 : 0;
+    if (st.low >= 4) {
+      st.low = 0;
       outlet(1, 'window', 'size', l[0], l[1], l[0] + Math.max(w, SMALLEST[0]), l[1] + Math.max(h, SMALLEST[1]));
       outlet(1, 'window', 'exec');
     }
@@ -193,14 +209,15 @@ function look() {
   redraw();
 }
 
+// Each word to the device is answered at once, so this script forgets the recording last.
 function closed() {
-  followTask.cancel();
-  followTask = null;
   commitEdit();
   if (st.drag && st.drag.moved && st.drag.kind === 'range') tell('ranged');
   st.drag = null;
-  now = null;
   tell('closed');
+  followTask.cancel();
+  followTask = null;
+  now = null;
 }
 
 function notifydeleted() {
@@ -225,7 +242,6 @@ function layout() {
 
 function setView(view) {
   st.view = view;
-  if (st.editing && st.editing.what === 'name') commitEdit();
   wantLevels();
   redraw();
 }
@@ -316,14 +332,18 @@ function paint() {
   }
   // Everything that stands still is drawn into a picture of twice the size, for sharp screens.
   if (stale || !picture) {
-    var m = new MGraphics(st.size[0] * 2, st.size[1] * 2);
-    m.scale(2, 2);
-    onto = m;
+    if (!canvas || canvas.w !== st.size[0] || canvas.h !== st.size[1]) {
+      giveBack(canvas && canvas.on);
+      canvas = { on: new MGraphics(st.size[0] * 2, st.size[1] * 2), w: st.size[0], h: st.size[1] };
+      canvas.on.scale(2, 2);
+    }
+    onto = canvas.on;
     hits = [];
     fields = {};
     drawAll(layout());
     onto = g;
-    picture = new Image(m);
+    giveBack(picture);
+    picture = new Image(canvas.on);
     stale = false;
     placeType();
   }
@@ -335,6 +355,11 @@ function paint() {
   g.select_font_face(FONT);
   g.set_font_size(SIZE);
   drawMoving(layout());
+}
+
+// Max doesn't count a picture's memory when it decides to clean up, so it is given back here.
+function giveBack(it) {
+  if (it && typeof it.freepeer === 'function') it.freepeer();
 }
 
 function fill(x, y, w, h, c, alpha) {
@@ -433,7 +458,7 @@ function drawStrip(l) {
 function drawRows(l) {
   var g = onto, i;
   var last = Math.min(now.rows.length, st.top + l.shown);
-  var line = mix(C.panel, C.text, 0.1), solo = soloBlue();
+  var line = mix(C.panel, C.text, 0.1), solo = SOLO;
   if (now.range) {
     var a = Math.max(0, viewX(now.range.start, l.lw, st.view)), b = Math.min(l.lw, viewX(now.range.end, l.lw, st.view));
     if (b > a) fill(l.lx + a, l.gy, b - a, l.shown * l.rowH, C.text, 0.06);
@@ -496,10 +521,6 @@ function drawName(r, x, cy, w) {
   label(r.name, x, cy + 3.5, r.on ? C.text : C.dim, w);
 }
 
-function soloBlue() {
-  return C.surface[0] + C.surface[1] + C.surface[2] > 1.5 ? [0.04, 0.33, 0.56, 1] : [0.5, 0.74, 0.94, 1];
-}
-
 function drawScrollbar(l) {
   var t = thumb(l);
   if (!t) return;
@@ -528,7 +549,8 @@ function drawButtons(l) {
     g.line_to(l.px + 10, y + 14.5);
   }
   g.fill();
-  label(now.what, l.px + 84, base, now.whatKind === 'solo' ? soloBlue() : quiet, SIDE - 92);
+  var light = C.surface[0] + C.surface[1] + C.surface[2] > 1.5;
+  label(now.what, l.px + 84, base, now.whatKind === 'solo' ? (light ? SOLO_ON_LIGHT : SOLO) : quiet, SIDE - 92);
 
   // from the right: the import, and where it goes
   var iw = 116, ix = l.px + l.pw - iw;
@@ -606,7 +628,7 @@ function drawMoving(l) {
     g.line_to(x, l.rulerY + l.rulerH);
     g.fill();
   }
-  label((Math.floor(st.at * 10 + 0.001) / 10).toFixed(1) === '0.0' ? '0:00.0' : formatTime(Math.floor(st.at * 10 + 0.001) / 10, now.duration >= 3600), l.px + 35, l.fy + 14, C.ctlFg);
+  label(formatTime(Math.floor(st.at * 10 + 0.001) / 10, now.duration >= 3600), l.px + 35, l.fy + 14, C.ctlFg);
 }
 
 function heardBars(ch, mid, half, from, to, each, l) {

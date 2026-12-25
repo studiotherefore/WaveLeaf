@@ -616,6 +616,18 @@ test('an hour of one channel, and one that was shorter than a second', () => {
   near(ui.shown().range.end - ui.shown().range.start, 0.3, 0.02);
 });
 
+test('a solo is light blue on the display, and dark blue on a light surface', () => {
+  const { ui, win } = both();
+  win.clickOn('solo3');
+  ui.theme.live_surface_bg = [0.65, 0.65, 0.65, 1];
+  win.texts(); // the theme is read while drawing
+  const t = win.drawnTexts().find((q) => q.text === 'Solo: Mic 3');
+  ok(t.color[2] < 0.6 && t.color[0] < 0.1, 'dark on the surface');
+  same(Array.from(win.ctx.SOLO), [0.5, 0.74, 0.94, 1]);
+  win.click(win.x(40), win.y(1));
+  ok(win.rects().some((r) => r.w === 262 && r.color[2] === 0.94), 'the row that plays, on the display');
+});
+
 test('it follows Live\'s theme', () => {
   const { ui, win } = both();
   win.texts();
@@ -625,4 +637,86 @@ test('it follows Live\'s theme', () => {
   win.ctx.paint();
   same(Array.from(win.ctx.C.surface), [0.65, 0.65, 0.65, 1]);
   ok(win.rects().some((r) => r.w === 940 && r.color[0] === 0.65));
+});
+
+// ---------- found in review ----------
+
+test('typing goes on while the sound turns the page', () => {
+  const { ui, win } = both();
+  while (length(win) > 20) win.clickOn('in');
+  const v = viewOf(win);
+  win.click(win.x(v.end - 1), win.y(0));
+  win.clickOn('name3');
+  win.editor.value = 'Lav B';
+  ui.reach(v.end + 0.05);
+  near(viewOf(win).start, v.end);
+  same([win.editor.hidden, ui.ctx.st.names[3]], [0, undefined]);
+});
+
+test('closed by its red button during a solo, it is complete when opened again', () => {
+  const { ui, win } = both();
+  win.clickOn('solo3');
+  win.clickOn('play');
+  win.wind.visible = 0;
+  win.settle();
+  eq(win.ctx.now, null);
+  eq(win.ctx.followTask, null, 'no timer runs for a closed window');
+  const n = win.asked.length;
+  ui.clickOn('window');
+  win.settle();
+  eq(win.asked.length, n + 1);
+  ok(win.ctx.st.lanes[1] && win.ctx.st.strip.length);
+});
+
+test('a click in the device ends typing in the window, before anything else happens', () => {
+  const { ui, win } = both();
+  win.clickOn('name3');
+  win.editor.value = 'Lav Ben';
+  ui.clickOn('import');
+  eq(JSON.parse(decodeURIComponent(ui.toNode('extract').pop()[0])).names['3'], 'Lav Ben');
+  eq(win.editor.hidden, 1);
+});
+
+test('typing ends when what is typed is no longer there', () => {
+  const { ui, win } = both();
+  ui.act('range', 20, 60);
+  ui.act('ranged');
+  win.clickOn('time-start');
+  ui.act('clear');
+  eq(win.editor.hidden, 1);
+  ui.act('silent');
+  win.clickOn('name9');
+  eq(win.editor.hidden, 0);
+  ui.act('silent');
+  eq(win.editor.hidden, 1);
+});
+
+test('too small is put right once the corner is let go, however long it was dragged', () => {
+  const { win } = both();
+  for (let w = 700; w > 500; w -= 10) {
+    win.wind.location = [260, 140, 260 + w, 440];
+    win.ctx.look();
+  }
+  eq(win.toPatch.length, 0, 'not while it is moving');
+  win.settle();
+  same(win.toPatch[0], ['window', 'size', 260, 140, 1040, 440]);
+  const n = win.toPatch.length;
+  win.settle();
+  ok(win.toPatch.length > n, 'again, if it was not heard');
+});
+
+test('joining a channel that has a solo keeps the solo', () => {
+  const { ui, win } = both();
+  win.clickOn('solo2');
+  win.clickOn('play');
+  win.clickOn('ring1');
+  same([Object.keys(ui.ctx.st.solo), routed(ui)], [['1'], [1, 2]]);
+});
+
+test('pictures that are no longer shown are given back', () => {
+  const { win } = both();
+  let made = 0, freed = 0;
+  win.ctx.Image = function () { made++; this.freepeer = () => { freed++; }; };
+  for (let i = 0; i < 5; i++) win.texts();
+  ok(made >= 5 && freed >= made - 2, `${made} made, ${freed} freed`);
 });

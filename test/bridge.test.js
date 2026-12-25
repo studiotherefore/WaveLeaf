@@ -247,3 +247,19 @@ test('another recording in an open window is read in its turn', async () => {
   handlers.window(0);
 });
 
+test('levels that cannot be read do not leave the window waiting', async () => {
+  handlers.window(1);
+  sent.length = 0;
+  const file = sparse('unreadable.wav', 2, 60000, [[1, 0]]), real = fs.readSync;
+  let calls = 0;
+  fs.readSync = (fd, buf, ...rest) => { if (buf.length > 100000 && ++calls) throw new Error('read error'); return real(fd, buf, ...rest); };
+  try {
+    await handlers.inspect(file);
+    await settled();
+  } finally {
+    fs.readSync = real;
+  }
+  assert.ok(calls);
+  assert.deepStrictEqual(named('wl_fine').pop(), ['wl_fine', 1]);
+  handlers.window(0);
+});

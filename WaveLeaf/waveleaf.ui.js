@@ -997,7 +997,7 @@ function openWindow() {
 
 function closeWindow() {
   if (!st.window) return;
-  outlet(4, 'wl_closing');
+  outlet(4, 'wl_commit');
   outlet(4, 'window', 'close');
   windowClosed();
 }
@@ -1006,8 +1006,8 @@ function closeWindow() {
 // that plays stops; other sound goes on.
 function windowClosed() {
   if (!st.window) return;
+  st.window = false; // first, so that nothing more is told to it
   if (st.play && st.play.all && soloRows().length) stopPreview();
-  st.window = false;
   if (st.far) rangeChanged();
   st.far = false;
   st.solo = {};
@@ -1118,6 +1118,8 @@ function togglePair(ch) {
   } else {
     st.pairs[ch] = ch + 1;
     setRow(ch, st.sel[ch - 1]);
+    if (st.solo[ch + 1]) st.solo[ch] = true; // the solo is the pair's now
+    delete st.solo[ch + 1];
   }
   rowsChanged();
 }
@@ -1821,6 +1823,7 @@ function readMessage() {
 }
 
 function onclick(x, y) {
+  if (st.window) outlet(4, 'wl_commit'); // what is being typed there
   readMessage();
   var h = hitAt(x, y);
   if (h) h.fn(x, y);
@@ -1902,6 +1905,10 @@ function wl_autotest(mode) {
   if (mode === 'select') {
     st.range = makeRange(Math.round(st.info.duration * 0.42), Math.round(st.info.duration * 0.865), st.info.duration);
     refresh();
+    return;
+  }
+  if (mode === 'window') {
+    openWindow();
     return;
   }
   if (mode === 'edit') {
