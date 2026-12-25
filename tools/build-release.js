@@ -9,7 +9,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const { version } = require('../extension/manifest.json');
 // Named one by one, so that nothing else that lies in the folder is ever published.
-const FILES = ['WaveLeaf.amxd', 'waveleaf.ui.js', 'waveleaf.logic.js', 'waveleaf.draw.js', 'waveleaf.node.js', 'engine/cli.js', 'engine/extract.js', 'engine/levels.js', 'engine/overview.js', 'engine/preview.js', 'engine/wav.js'];
+const FILES = ['WaveLeaf.amxd', 'waveleaf.ui.js', 'waveleaf.logic.js', 'waveleaf.draw.js', 'waveleaf.window.js', 'waveleaf.node.js', 'engine/cli.js', 'engine/extract.js', 'engine/levels.js', 'engine/overview.js', 'engine/preview.js', 'engine/wav.js'];
 const INSTALL = `WaveLeaf ${version}
 Imports multichannel WAV recordings into Ableton Live as separate, aligned tracks.
 

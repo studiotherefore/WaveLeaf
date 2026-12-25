@@ -123,4 +123,86 @@ function createUi() {
   return ui;
 }
 
-module.exports = { createUi };
+// The window's script, joined to a device as the patch joins them. `ui` is from createUi().
+// Levels are answered as Node would: each bar 100, or what `levels(ch, from, to)` says.
+function createWindow(ui) {
+  const tasks = [], toPatch = [];
+  let texts = [], rects = [], pen = [0, 0], ink = [0, 0, 0, 1], rect = [0, 0, 940, 522];
+  const wind = { visible: 1, location: [260, 140, 1200, 662] };
+  const drawing = {
+    text_measure: (t) => [String(t).length * 4.7, 10],
+    set_source_rgba: (...c) => { ink = c; },
+    move_to: (x, y) => { pen = [x, y]; },
+    rectangle: (x, y, w, h) => { rects.push({ x, y, w, h, color: ink }); },
+    show_text: (t) => { texts.push({ text: String(t), x: pen[0], y: pen[1], color: ink }); },
+  };
+  const surface = () => new Proxy(drawing, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true });
+  const editor = {
+    value: '', hidden: 1, rect: null,
+    setboxattr(name, ...v) { if (name === 'hidden') this.hidden = v[0]; if (name === 'presentation_rect') this.rect = v; },
+    message(name, ...v) { if (name === 'set') this.value = v.join(' '); if (name === 'bang') ctx.text(...this.value.split(' ')); },
+  };
+  class Task {
+    constructor(fn, owner) { this.fn = fn; this.owner = owner; }
+    schedule() { if (!tasks.includes(this)) tasks.push(this); }
+    repeat() { this.repeats = true; this.schedule(); }
+    cancel() { const i = tasks.indexOf(this); if (i >= 0) tasks.splice(i, 1); }
+  }
+  const win = { levels: () => 100, answers: true, asked: [], cursor: 1 };
+  const ctx = vm.createContext({
+    mgraphics: surface(), Task, MGraphics: function () { return surface(); }, Image: function () {},
+    box: { getboxattr: () => rect, setboxattr: (name, ...v) => { if (name === 'presentation_rect') rect = v; } },
+    max: { getcolor: (id) => ui.theme[id] },
+    patcher: { getnamed: () => editor, wind },
+    outlet: (n, ...args) => {
+      const m = args.flat();
+      if (n === 1) return void toPatch.push(m);
+      ui.sent.push(['window', ...m]);
+      ui.ctx.wl_do(...m.slice(1));
+    },
+    arrayfromargs: (args) => Array.from(args),
+    setcursor: (c) => { win.cursor = c; }, post: () => {},
+    include: (name) => { vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf8'), ctx, { filename: name }); },
+  });
+  vm.runInContext(fs.readFileSync(path.join(dir, 'waveleaf.window.js'), 'utf8'), ctx, { filename: 'waveleaf.window.js' });
+  // the cords: from the device to the window, and from Node's answers
+  const handle = (m) => {
+    if (m[0] === 4 && m[1] === 'window') { wind.visible = m[2] === 'open' ? 1 : 0; return; }
+    if (m[0] === 4) ctx[m[1]](...m.slice(2));
+    if (m[0] === 0 && m[1] === 'lanes') {
+      win.asked.push(m.slice(2));
+      const [, , ask, start, end, bars, ...channels] = m;
+      const at = (i) => start + ((end - start) * i) / bars;
+      if (win.answers) for (const c of channels) ctx.wl_lane(ask, c, ...Array.from({ length: bars }, (_, i) => win.levels(c, at(i), at(i + 1))));
+    }
+    if (m[0] === 0 && m[1] === 'strip' && win.answers) ctx.wl_strip(m[2], ...new Array(m[3]).fill(120));
+  };
+  const before = ui.sent.slice();
+  ui.sent.push = (...m) => { const n = Array.prototype.push.apply(ui.sent, m); m.forEach(handle); return n; };
+  const paint = () => { texts = []; rects = []; ctx.stale = true; ctx.paint(); };
+  Object.assign(win, {
+    ctx, editor, wind, toPatch,
+    runTasks() { const due = tasks.splice(0); tasks.push(...due.filter((t) => t.repeats)); due.forEach((t) => t.fn.call(t.owner)); },
+    // the timers, as in a moment of waiting
+    settle() { for (let i = 0; i < 6; i++) win.runTasks(); },
+    texts: () => { paint(); return texts.map((t) => t.text); },
+    drawnTexts: () => { paint(); return texts; },
+    rects: () => { paint(); return rects; },
+    hit(id) { paint(); const h = ctx.hits.filter((e) => e.id === id).pop(); return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2, ...h } : null; },
+    // cmd: the Cmd key is held
+    drag(points, cmd = 0) { paint(); ctx.onclick(...points[0], 1, cmd, 0, 0, 0, 0); points.slice(1).forEach((p, i) => ctx.ondrag(...p, i === points.length - 2 ? 0 : 1, cmd, 0, 0, 0, 0)); win.settle(); },
+    click(x, y, cmd) { win.drag([[x, y], [x, y]], cmd); },
+    clickOn(id, cmd) { const p = win.hit(id); if (!p) throw new Error('nothing to click in the window: ' + id); const h = ctx.hits.filter((e) => e.id === id).pop(); win.click(h.x + h.w / 2, h.y + h.h / 2, cmd); },
+    wheel(x, y, dx, dy, cmd = 0) { paint(); ctx.onwheel(x, y, dx, dy, cmd, 0, 0, 0, 0); win.settle(); },
+    // where a moment, and a row (from 0), are on the lanes
+    x(seconds) { paint(); const g = ctx.layout(), v = ctx.st.view; return g.lx + ((seconds - v.start) / (v.end - v.start)) * g.lw; },
+    y(row) { paint(); const g = ctx.layout(); return g.gy + (row + 0.5) * g.rowH; },
+    resize(w, h) { wind.location = [wind.location[0], wind.location[1], wind.location[0] + w, wind.location[1] + h]; win.settle(); },
+    size: () => [rect[2], rect[3]],
+  });
+  before.forEach(handle);
+  win.settle();
+  return win;
+}
+
+module.exports = { createUi, createWindow };

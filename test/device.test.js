@@ -10,10 +10,14 @@ const { patcher } = JSON.parse(fs.readFileSync(file).subarray(32));
 const boxes = Object.fromEntries(patcher.boxes.map((b) => [b.box.id, b.box]));
 const name = (b) => b.text || b.filename || b.maxclass;
 const cords = patcher.lines.map(({ patchline: { source: [a, out], destination: [b, into] } }) => ({ from: boxes[a], out, to: boxes[b], into }));
-const has = (from, out, to, into) => cords.some((c) => name(c.from).startsWith(from) && c.out === out && name(c.to).startsWith(to) && c.into === into);
+// the window's own patch
+const sub = Object.values(boxes).find((b) => b.text === 'p window');
+const subBoxes = sub ? Object.fromEntries(sub.patcher.boxes.map((b) => [b.box.id, b.box])) : {};
+const inside = { boxes: subBoxes, cords: sub ? sub.patcher.lines.map(({ patchline: { source: [a, out], destination: [b, into] } }) => ({ from: subBoxes[a], out, to: subBoxes[b], into })) : [] };
+const has = (from, out, to, into, all = cords) => all.some((c) => name(c.from).startsWith(from) && c.out === out && name(c.to).startsWith(to) && c.into === into);
 
 test('every cord joins an outlet and an inlet that exist', () => {
-  for (const c of cords) assert.ok(c.from && c.to && c.out < c.from.numoutlets && c.into < c.to.numinlets);
+  for (const c of [...cords, ...inside.cords]) assert.ok(c.from && c.to && c.out < c.from.numoutlets && c.into < c.to.numinlets);
 });
 
 test('the player feeds the matrix, the track and the interface', () => {
@@ -40,4 +44,23 @@ test('the choices are stored in the Set', () => {
   assert.strictEqual(v.parameter_type, 3, 'any kind of data');
   assert.strictEqual(v.parameter_invisible, 1, 'stored, and not shown as something to automate');
   assert.deepStrictEqual(patcher.parameters[store.id], [v.parameter_longname, v.parameter_shortname, 0]);
+});
+
+test('the window is joined to the device and to Node', () => {
+  for (const c of [
+    ['waveleaf.ui.js', 4, 'route window', 0], ['route window', 0, 'pcontrol', 0], ['pcontrol', 0, 'p window', 0], ['route window', 1, 'p window', 0], ['p window', 0, 'waveleaf.ui.js', 0],
+    ['node.script', 0, 'route wl_lane wl_strip wl_fine', 0], ['route wl_lane wl_strip wl_fine', 3, 'waveleaf.ui.js', 0],
+    ['route wl_lane wl_strip wl_fine', 0, 'prepend wl_lane', 0], ['route wl_lane wl_strip wl_fine', 1, 'prepend wl_strip', 0], ['route wl_lane wl_strip wl_fine', 2, 'prepend wl_fine', 0],
+    ['prepend wl_lane', 0, 'p window', 0], ['prepend wl_strip', 0, 'p window', 0], ['prepend wl_fine', 0, 'p window', 0],
+  ]) assert.ok(has(...c), c.join(' '));
+});
+
+test('the window floats, can be resized and closed, and is typed in', () => {
+  for (const c of [['inlet', 0, 'waveleaf.window.js', 0], ['waveleaf.window.js', 0, 'outlet', 0], ['waveleaf.window.js', 1, 'thispatcher', 0], ['textedit', 0, 'waveleaf.window.js', 0]]) assert.ok(has(...c, inside.cords), c.join(' '));
+  const shape = Object.values(inside.boxes).find((b) => b.maxclass === 'message').text;
+  for (const flag of ['float', 'grow', 'close', 'nozoom', 'nominimize', 'nomenu', 'noscroll']) assert.ok(shape.includes('window flags ' + flag), flag);
+  assert.match(shape, /title WaveLeaf, window exec$/);
+  assert.deepStrictEqual(sub.patcher.rect.slice(2), [940, 522]);
+  assert.strictEqual(sub.patcher.openinpresentation, 1);
+  assert.strictEqual(sub.patcher.boxes[0].box.varname, 'wlwname', 'in front of the drawing');
 });

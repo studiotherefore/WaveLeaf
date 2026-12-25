@@ -2,7 +2,7 @@
 // The window, first as the device sees it: what it is told, and what its gestures do.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createUi } = require('./ui-harness');
+const { createUi, createWindow } = require('./ui-harness');
 
 const eq = assert.strictEqual;
 const same = assert.deepStrictEqual;
@@ -254,4 +254,375 @@ test('questions about levels go on to Node', () => {
   ui.act('strip', 8, 200);
   same(ui.toNode('lanes'), [[7, 10, 20, 160, 1, 3]]);
   same(ui.toNode('strip'), [[8, 200]]);
+});
+
+// ---------- the window itself, joined to the device ----------
+
+function both(options) {
+  const ui = createUi();
+  load(ui, options);
+  ui.clickOn('window');
+  return { ui, win: createWindow(ui) };
+}
+const viewOf = (win) => ({ start: win.ctx.st.view.start, end: win.ctx.st.view.end });
+const length = (win) => win.ctx.st.view.end - win.ctx.st.view.start;
+const tellsBoth = ({ ui, win }, text) => ok(win.texts().includes(text) && ui.texts().includes(text), text);
+
+test('it shows the recording, its tracks and the buttons', () => {
+  const { win } = both();
+  const t = win.texts();
+  for (const w of ['Market.wav', '10 ch   24-bit   48 kHz   1:40   Sc 12 Tk 5', '2 silent hidden', 'All', 'Fit', 'Room', '5\u00b76', '-6.0 dB', 'S', '0:00.0', 'All 7 tracks', 'Drag across the tracks to choose a range', 'Place at', 'Start', 'Playhead', 'Import 7 tracks', '0:15']) ok(t.includes(w), w);
+});
+
+test('a click on a waveform plays that track from there, and turns it white', () => {
+  const { ui, win } = both();
+  win.click(win.x(40), win.y(2));
+  same([ui.ctx.st.play.ch, Math.round(ui.ctx.st.play.start)], [3, 40]);
+  ui.reach(45);
+  ok(win.texts().includes('Only Mic 3') && win.texts().includes('0:45.0'));
+  const white = win.rects().filter((r) => r.color[0] > 0.95 && r.color[1] > 0.95 && r.w === 3);
+  const g = win.ctx.layout();
+  ok(white.length >= 7 && white.every((r) => r.y >= g.gy + 2 * g.rowH && r.y < g.gy + 3 * g.rowH), white.length + ' white bars, all in its row');
+  ok(white.every((r) => r.x >= win.x(39) && r.x <= win.x(45.1)));
+});
+
+test('S and Cmd with S, ticks, rings and the silent ones', () => {
+  const p = both(), { ui, win } = p;
+  win.clickOn('solo3');
+  win.clickOn('solo4', 1);
+  same(Object.keys(ui.ctx.st.solo), ['3', '4']);
+  ok(win.texts().includes('Solo: Mic 3, Mic 4'));
+  win.clickOn('solo3');
+  win.clickOn('solo3');
+  win.clickOn('tick2');
+  tellsBoth(p, 'Import 6 tracks');
+  win.clickOn('ring3');
+  tellsBoth(p, '3\u00b74');
+  tellsBoth(p, 'Import 5 tracks');
+  win.clickOn('silent');
+  tellsBoth(p, 'Hide 2 silent');
+  win.clickOn('all'); // some: all
+  tellsBoth(p, 'Import 8 tracks');
+  win.clickOn('all');
+  tellsBoth(p, 'Import');
+  win.clickOn('cursor');
+  eq(ui.ctx.st.atCursor, true);
+  win.clickOn('start');
+  eq(ui.ctx.st.atCursor, false);
+});
+
+test('dragging chooses a range, its edges move it, and Clear ends it', () => {
+  const p = both(), { ui, win } = p;
+  const y = win.y(1);
+  win.drag([[win.x(20), y], [win.x(30), y], [win.x(60), y + 40]]);
+  same(ui.shown().range, { start: 20, end: 60 });
+  tellsBoth(p, '0:20.0');
+  win.drag([[win.x(60) + 3, y], [win.x(70), y], [win.x(75), y]]);
+  same(ui.shown().range, { start: 20, end: 75 });
+  win.drag([[win.x(20), y], [win.x(85), y]]);
+  same(ui.shown().range, { start: 75, end: 85 }, 'one edge across the other');
+  win.click(win.x(5), y);
+  same(ui.shown().range, { start: 75, end: 85 }, 'a click outside keeps it');
+  win.clickOn('clear');
+  eq(ui.shown().range, null);
+});
+
+test('a hand that trembles is still a click', () => {
+  const { ui, win } = both();
+  const x = win.x(40), y = win.y(1);
+  win.drag([[x, y], [x + 2, y + 1], [x + 1, y]]);
+  eq(ui.shown().range, null);
+  ok(ui.ctx.st.play);
+});
+
+test('zoom with the buttons, with Cmd and scrolling, and back', () => {
+  const { ui, win } = both();
+  win.clickOn('in');
+  near(length(win), 62.5);
+  win.clickOn('out');
+  near(length(win), 100);
+  const x = win.x(30);
+  win.wheel(x, win.y(2), 0, 0.1, 1);
+  near(length(win), 61.9, 0.1);
+  near(win.x(30), x, 0.5);
+  const was = viewOf(win);
+  win.wheel(x, win.y(2), -0.1, 0);
+  ok(viewOf(win).start > was.start && Math.abs(length(win) - (was.end - was.start)) < 1e-9, 'sideways moves later');
+  for (let i = 0; i < 30; i++) win.wheel(x, win.y(2), 0, 0.2, 1);
+  near(length(win), 6);
+  win.clickOn('fit');
+  same(viewOf(win), { start: 0, end: 100 });
+  same(ui.shown().range, null);
+});
+
+test('close up, edges are taken to a hundredth of a second', () => {
+  const { ui, win } = both();
+  while (length(win) > 6) win.clickOn('in');
+  const v = viewOf(win), y = win.y(1);
+  win.drag([[win.x(v.start + 1.234), y], [win.x(v.start + 3.337), y]]);
+  const r = ui.shown().range;
+  near(r.start, v.start + 1.234, 0.011);
+  near(r.end, v.start + 3.337, 0.011);
+  ok(Math.abs(r.end * 10 - Math.round(r.end * 10)) > 0.01, 'not only tenths');
+});
+
+test('the strip moves the view by its frame, zooms by its sides, and jumps beside it', () => {
+  const { win } = both();
+  win.clickOn('in');
+  win.clickOn('in');
+  const g = win.ctx.layout(), at = (t) => g.lx + (t / 100) * g.lw, y = g.stripY + 15;
+  let v = viewOf(win);
+  win.drag([[at(50), y], [at(55), y], [at(60), y]]);
+  near(viewOf(win).start, v.start + 10, 0.1);
+  v = viewOf(win);
+  win.drag([[at(v.end), y], [at(95), y]]);
+  near(viewOf(win).end, 95, 0.1);
+  near(viewOf(win).start, v.start);
+  win.drag([[at(viewOf(win).start), y], [at(99), y]]);
+  near(length(win), 6);
+  win.click(at(10), y);
+  near((viewOf(win).start + viewOf(win).end) / 2, 10, 0.1);
+});
+
+test('the time scale moves the playhead', () => {
+  const { ui, win } = both();
+  const g = win.ctx.layout();
+  win.click(win.x(25), g.rulerY + 8);
+  near(ui.ctx.st.head, 25, 0.2);
+  win.clickOn('play');
+  near(ui.ctx.st.play.start, 25, 0.2);
+  win.click(win.x(70), g.rulerY + 8);
+  near(ui.ctx.st.play.start, 70, 0.2);
+  win.clickOn('play');
+  eq(ui.ctx.st.play, null);
+});
+
+test('the view follows the sound, unless the user is elsewhere', () => {
+  const { ui, win } = both();
+  while (length(win) > 20) win.clickOn('in');
+  const v = viewOf(win), len = length(win);
+  win.click(win.x(v.end - 1), win.y(0));
+  ui.reach(v.end - 0.2);
+  same(viewOf(win), v);
+  ui.reach(v.end + 0.05);
+  near(viewOf(win).start, v.end);
+  near(length(win), len);
+  win.ctx.st.view = { start: 0, end: len };
+  ui.reach(v.end + 5);
+  same(viewOf(win), { start: 0, end: len });
+});
+
+test('only the levels in view are asked for, once, and late ones of another view are not drawn', () => {
+  const { win } = both();
+  const g = win.ctx.layout(), n = win.asked.length;
+  same(win.asked[n - 1].slice(1), [0, 100, g.lw / 4, 1, 2, 3, 4, 5, 6, 7, 8]);
+  win.settle();
+  win.texts();
+  win.settle();
+  eq(win.asked.length, n, 'nothing new, nothing asked');
+  win.answers = false;
+  const ask = win.asked[n - 1][0];
+  win.clickOn('in');
+  eq(win.asked.length, n + 1);
+  win.ctx.wl_lane(ask, 1, ...new Array(g.lw / 4).fill(7));
+  ok(!win.ctx.st.lanes[1].levels.includes(7));
+});
+
+test('when the fine levels have been read, it says so and asks again', () => {
+  const { win } = both();
+  win.ctx.wl_fine(0);
+  ok(win.texts().includes('Reading levels\u2026'));
+  const n = win.asked.length;
+  win.ctx.wl_fine(1);
+  win.settle();
+  eq(win.asked.length, n + 1);
+  ok(!win.texts().includes('Reading levels\u2026'));
+});
+
+test('many tracks: they share the height, and scroll when there are too many', () => {
+  const { win } = both({ count: 32, silent: [], pairs: [] });
+  let g = win.ctx.layout();
+  eq(g.rowH, 20);
+  ok(g.shown < 32 && !win.texts().includes('Mic 32'));
+  win.wheel(100, g.gy + 50, 0, -1);
+  ok(win.texts().includes('Mic 32'));
+  win.wheel(100, g.gy + 50, 0, 1);
+  ok(win.texts().includes('Mic 1'));
+  win.drag([[win.hit('scroll').x, win.hit('scroll').y], [win.hit('scroll').x, 2000]]);
+  ok(win.texts().includes('Mic 32'));
+  eq(both({ count: 4, silent: [], pairs: [] }).win.ctx.layout().rowH, 40);
+});
+
+test('it follows its size, but gets no smaller than its smallest', () => {
+  const { win } = both();
+  win.resize(1200, 700);
+  same(win.size(), [1200, 700]);
+  eq(win.toPatch.length, 0);
+  win.resize(500, 200);
+  same(win.toPatch[0], ['window', 'size', 260, 140, 260 + 780, 140 + 274]);
+  same(win.toPatch[1], ['window', 'exec']);
+  win.resize(780, 274);
+  const g = win.ctx.layout(), t = win.drawnTexts();
+  const end = (w) => { const e = t.find((q) => q.text === w); return e.x + w.length * 4.7; };
+  ok(end('Drag across the tracks to choose a range') <= t.find((q) => q.text === 'Place at').x);
+  ok(g.shown >= 3);
+});
+
+test('its red button closes it, and the device knows', () => {
+  const { ui, win } = both();
+  win.clickOn('solo3');
+  win.wind.visible = 0;
+  win.settle();
+  same([ui.ctx.st.window, Object.keys(ui.ctx.st.solo).length], [false, 0]);
+  ui.clickOn('window');
+  win.wind.visible = 1;
+  win.settle();
+  eq(ui.ctx.st.window, true);
+  ok(win.texts().includes('Market.wav'));
+});
+
+test('another recording is shown whole, from its top, without the levels of the last', () => {
+  const { ui, win } = both({ count: 32, silent: [], pairs: [] });
+  win.clickOn('in');
+  win.wheel(100, 300, 0, -1);
+  win.answers = false;
+  load(ui, { count: 3, silent: [], pairs: [], duration: 4, name: 'Short.wav' });
+  win.settle();
+  same([viewOf(win), win.ctx.st.top, Object.keys(win.ctx.st.lanes).length], [{ start: 0, end: 4 }, 0, 0]);
+  win.answers = true;
+  win.clickOn('in');
+  same(viewOf(win), { start: 0, end: 4 }, 'shorter than the closest view');
+  ok(win.texts().includes('Short.wav'));
+});
+
+// ---------- typing, the import, and what can come in between ----------
+
+const typed = (win, words) => { win.editor.value = words; win.ctx.text(...words.split(' ')); win.settle(); };
+
+test('a name is typed in its place, and the device has it too', () => {
+  const p = both(), { win } = p;
+  win.clickOn('name3');
+  same([win.editor.hidden, win.editor.value], [0, 'Mic 3']);
+  const [x, y, w, h] = win.editor.rect, t = win.drawnTexts().find((q) => q.text === 'Mic 4');
+  near(x, t.x - 1.3);
+  near(y, t.y - win.ctx.layout().rowH - 8.75);
+  ok(x + w <= win.ctx.layout().px + 170 && h === 11, 'it stays in its column');
+  ok(!win.texts().includes('Mic 3'), 'not written twice');
+  typed(win, 'Ana wireless');
+  eq(win.editor.hidden, 1);
+  tellsBoth(p, 'Ana wireless');
+  win.clickOn('name3');
+  typed(win, '');
+  tellsBoth(p, 'Mic 3');
+});
+
+test('a click elsewhere, or scrolling on, ends typing and keeps the words', () => {
+  const { ui, win } = both({ count: 32, silent: [], pairs: [] });
+  win.clickOn('name2');
+  win.editor.value = 'Boom';
+  win.clickOn('fit');
+  same([win.editor.hidden, ui.ctx.st.names[2]], [1, 'Boom']);
+  win.clickOn('name3');
+  win.editor.value = 'Lav';
+  win.wheel(100, 300, 0, -1);
+  same([win.editor.hidden, ui.ctx.st.names[3]], [1, 'Lav']);
+});
+
+test('the times of the range are typed, and nonsense is ignored', () => {
+  const p = both(), { ui, win } = p;
+  ui.act('range', 20, 60);
+  ui.act('ranged');
+  win.clickOn('time-end');
+  eq(win.editor.value, '1:00.0');
+  typed(win, '0:45.5');
+  same(ui.shown().range, { start: 20, end: 45.5 });
+  tellsBoth(p, '0:45.5');
+  win.clickOn('time-start');
+  typed(win, 'never');
+  same(ui.shown().range, { start: 20, end: 45.5 });
+});
+
+test('the import: the button fills and cancels, then only says so, and the result stays until a click', () => {
+  const { ui, win } = both();
+  ui.act('range', 20, 60);
+  ui.act('ranged');
+  win.clickOn('import');
+  eq(ui.toNode('extract').length, 1);
+  ui.send('wl_progress', 0.5);
+  ok(win.texts().includes('Cancel') && win.texts().includes('Splitting audio'));
+  const bar = win.rects().filter((r) => r.h === 18 && r.w > 50 && r.w < 60);
+  eq(bar.length, 1, 'half of the button');
+  eq(win.hit('tick1'), null, 'nothing can be changed now');
+  win.clickOn('import');
+  eq(ui.toNode('cancel').length, 1);
+  ui.ctx.st.phase = 'importing';
+  ui.ctx.setStatus('Creating tracks', 'dim');
+  ok(win.texts().includes('Importing') && win.texts().includes('Creating tracks'));
+  eq(win.hit('import'), null);
+  ui.ctx.st.phase = 'idle';
+  ui.ctx.setStatus('Imported 7 tracks, aligned, Warp off.', 'ok');
+  ok(win.texts().includes('Imported 7 tracks, aligned, Warp off.') && !win.texts().includes('Clear'));
+  win.click(400, win.ctx.layout().fy + 40);
+  ok(win.texts().includes('Clear') && !win.texts().includes('Imported 7 tracks, aligned, Warp off.'));
+});
+
+test('a recording that has gone is said in both', () => {
+  const p = both();
+  p.ui.send('wl_error', 'Cannot find Market.wav.');
+  tellsBoth(p, 'Cannot find Market.wav.');
+});
+
+test('closing while a name is typed keeps it; closing during a drag keeps the range', () => {
+  for (const close of [({ ui }) => ui.clickOn('window'), ({ win }) => { win.wind.visible = 0; win.settle(); }]) {
+    const p = both(), { ui, win } = p;
+    win.clickOn('name3');
+    win.editor.value = 'Ana';
+    close(p);
+    same([ui.ctx.st.names[3], ui.ctx.st.window, win.editor.hidden], ['Ana', false, 1]);
+    const q = both();
+    q.win.ctx.onclick(q.win.x(20), q.win.y(1), 1, 0, 0, 0, 0, 0);
+    q.win.ctx.ondrag(q.win.x(40), q.win.y(1), 1, 0, 0, 0, 0, 0);
+    close(q);
+    same([q.ui.ctx.st.far, q.ui.ctx.st.drag], [false, null]);
+    same(q.ui.ctx.st.range && [q.ui.ctx.st.range.start, q.ui.ctx.st.range.end], [20, 40]);
+    q.ui.runTasks();
+    ok(q.ui.sent.some((m) => m[1] === 'keep'));
+    q.win.ctx.ondrag(500, 100, 0, 0, 0, 0, 0, 0); // the button comes up after the window has gone
+  }
+});
+
+test('Undo in Live is followed in the window', () => {
+  const { ui, win } = both();
+  const before = ui.kept();
+  win.clickOn('tick2');
+  ok(win.texts().includes('Import 6 tracks'));
+  ui.kept();
+  ui.send('wl_restore', before);
+  ok(win.texts().includes('Import 7 tracks'));
+});
+
+test('two devices, two windows: nothing is shared', () => {
+  const a = both(), b = both({ name: 'Other.wav' });
+  a.win.clickOn('tick2');
+  ok(b.win.texts().includes('Import 7 tracks') && b.win.texts().includes('Other.wav'));
+});
+
+test('an hour of one channel, and one that was shorter than a second', () => {
+  const long = both({ count: 1, silent: [], pairs: [], duration: 3900 }).win;
+  ok(long.texts().includes('0:10:00') || long.texts().includes('10:00'));
+  ok(long.texts().includes('Import 1 track'));
+  const { ui, win } = both({ count: 2, silent: [], pairs: [], duration: 0.5 });
+  win.drag([[win.x(0.1), win.y(0)], [win.x(0.4), win.y(0)]]);
+  near(ui.shown().range.end - ui.shown().range.start, 0.3, 0.02);
+});
+
+test('it follows Live\'s theme', () => {
+  const { ui, win } = both();
+  win.texts();
+  ui.theme.live_surface_bg = [0.65, 0.65, 0.65, 1];
+  ui.theme.live_lcd_bg = [0.14, 0.14, 0.14, 1];
+  win.ctx.stale = false;
+  win.ctx.paint();
+  same(Array.from(win.ctx.C.surface), [0.65, 0.65, 0.65, 1]);
+  ok(win.rects().some((r) => r.w === 940 && r.color[0] === 0.65));
 });

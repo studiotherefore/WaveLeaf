@@ -997,6 +997,7 @@ function openWindow() {
 
 function closeWindow() {
   if (!st.window) return;
+  outlet(4, 'wl_closing');
   outlet(4, 'window', 'close');
   windowClosed();
 }

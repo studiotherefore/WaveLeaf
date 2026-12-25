@@ -18,7 +18,7 @@ const all = fs.readdirSync(top, { recursive: true, withFileTypes: true }).filter
 test('it is named after its version and holds one folder, WaveLeaf, with only these files', () => {
   assert.match(path.basename(zip), /^WaveLeaf-\d+\.\d+\.\d+\.zip$/);
   assert.deepStrictEqual(all, ['Install.txt', 'LICENSE', 'WaveLeaf.amxd', 'engine/cli.js', 'engine/extract.js', 'engine/levels.js', 'engine/overview.js', 'engine/preview.js', 'engine/wav.js',
-    'waveleaf.draw.js', 'waveleaf.logic.js', 'waveleaf.node.js', 'waveleaf.ui.js'].map((f) => 'WaveLeaf/' + f));
+    'waveleaf.draw.js', 'waveleaf.logic.js', 'waveleaf.node.js', 'waveleaf.ui.js', 'waveleaf.window.js'].map((f) => 'WaveLeaf/' + f));
 });
 
 test('every script the device and its scripts ask for is there', () => {
@@ -33,8 +33,9 @@ test('every script the device and its scripts ask for is there', () => {
     }
   };
   const { patcher } = JSON.parse(fs.readFileSync(path.join(dir, 'WaveLeaf.amxd')).subarray(32));
-  const used = patcher.boxes.map((b) => b.box.filename || (b.box.textfile || {}).filename).filter(Boolean);
-  assert.deepStrictEqual(used.sort(), ['waveleaf.node.js', 'waveleaf.ui.js']);
+  const all = [...patcher.boxes, ...patcher.boxes.flatMap((b) => (b.box.patcher ? b.box.patcher.boxes : []))];
+  const used = all.map((b) => b.box.filename || (b.box.textfile || {}).filename).filter(Boolean);
+  assert.deepStrictEqual(used.sort(), ['waveleaf.node.js', 'waveleaf.ui.js', 'waveleaf.window.js']);
   used.forEach((f) => visit(path.join(dir, f)));
   assert.ok(seen.has(path.join(dir, 'waveleaf.logic.js')));
 });

@@ -55,10 +55,13 @@ wire(dialog, 0, prepend, 0);
 wire(prepend, 0, node, 0);
 
 const ui = box({
-  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 4, outlettype: ['', '', '', ''],
+  maxclass: 'jsui', filename: 'waveleaf.ui.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 5, outlettype: ['', '', '', '', ''],
   patching_rect: [160, 320, UI_W, H], presentation: 1, presentation_rect: [0, 0, UI_W, H],
 });
-wire(node, 0, ui, 0);
+// Levels for the window go straight to it; everything else from Node is for the device.
+const fromNode = obj('route wl_lane wl_strip wl_fine', 160, 290, 1, ['', '', '', '']);
+wire(node, 0, fromNode, 0);
+wire(fromNode, 3, ui, 0);
 wire(ui, 0, node, 0);
 wire(ui, 1, dialog, 0);
 
@@ -115,10 +118,61 @@ wire(control, 3, store, 0);
 wire(store, 0, restore, 0);
 wire(restore, 0, ui, 0);
 
+// The window: a subpatch that floats in front of Live. It holds the window's jsui, a text
+// box for typing in it, and thispatcher, which shapes the window. pcontrol opens a subpatch
+// only if it has an inlet.
+const WINDOW = [940, 522];
+const VERSION = { major: 8, minor: 6, revision: 2, architecture: 'x64', modernui: 1 };
+function windowPatcher() {
+  const inner = [], cords = [];
+  const add = (id, props) => { inner.push({ box: Object.assign({ id }, props) }); return id; };
+  const join = (a, ao, b) => cords.push({ patchline: { source: [a, ao], destination: [b, 0] } });
+  // listed first, so that it sits in front of the jsui
+  const type = add('win-type', {
+    maxclass: 'textedit', varname: 'wlwname', numinlets: 1, numoutlets: 4, outlettype: ['', 'int', '', ''],
+    keymode: 1, lines: 1, wordwrap: 0, autoscroll: 1, outputmode: 1, border: 0, rounded: 0, fontname: 'Ableton Sans Medium', fontsize: 9.5,
+    bgcolor: [0.05, 0.05, 0.05, 1.0], textcolor: [1.0, 0.82, 0.5, 1.0], patching_rect: [20, 600, 120, 18], presentation: 1, presentation_rect: [20, 20, 120, 16], hidden: 1,
+  });
+  const face = add('win-ui', {
+    maxclass: 'jsui', filename: 'waveleaf.window.js', border: 0, parameter_enable: 0, numinlets: 1, numoutlets: 2, outlettype: ['', ''],
+    patching_rect: [0, 0, ...WINDOW], presentation: 1, presentation_rect: [0, 0, ...WINDOW],
+  });
+  const into = add('win-in', { maxclass: 'inlet', index: 1, comment: '', numinlets: 0, numoutlets: 1, outlettype: [''], patching_rect: [300, 560, 30, 30] });
+  const out = add('win-out', { maxclass: 'outlet', index: 1, comment: '', numinlets: 1, numoutlets: 0, patching_rect: [300, 660, 30, 30] });
+  const load = add('win-load', { maxclass: 'newobj', text: 'loadbang', numinlets: 1, numoutlets: 1, outlettype: ['bang'], patching_rect: [400, 560, 60, 22] });
+  const shape = add('win-shape', {
+    maxclass: 'message', numinlets: 2, numoutlets: 1, outlettype: [''], patching_rect: [400, 600, 500, 22],
+    text: 'window flags float, window flags grow, window flags nozoom, window flags nominimize, window flags close, window flags nomenu, window flags noscroll, window title, title WaveLeaf, window exec',
+  });
+  const self = add('win-self', { maxclass: 'newobj', text: 'thispatcher', numinlets: 1, numoutlets: 2, outlettype: ['', ''], patching_rect: [400, 660, 80, 22] });
+  join(into, 0, face);
+  join(face, 0, out);
+  join(face, 1, self);
+  join(type, 0, face);
+  join(load, 0, shape);
+  join(shape, 0, self);
+  return { fileversion: 1, appversion: VERSION, classnamespace: 'box', rect: [260, 140, ...WINDOW], openinpresentation: 1, toolbarvisible: 0, boxes: inner, lines: cords };
+}
+const win = obj('p window', 560, 640, 1, [''], {
+  patcher: windowPatcher(), saved_object_attributes: { description: '', digest: '', globalpatchername: '', tags: '' },
+});
+const toWindow = obj('route window', 560, 540, 1, ['', '']);
+const openClose = obj('pcontrol', 560, 590, 1, ['']);
+wire(ui, 4, toWindow, 0);
+wire(toWindow, 0, openClose, 0);
+wire(openClose, 0, win, 0);
+wire(toWindow, 1, win, 0);
+wire(win, 0, ui, 0);
+['wl_lane', 'wl_strip', 'wl_fine'].forEach((name, i) => {
+  const named = obj('prepend ' + name, 700 + i * 120, 540, 1, ['']);
+  wire(fromNode, i, named, 0);
+  wire(named, 0, win, 0);
+});
+
 const patcher = {
   patcher: {
     fileversion: 1,
-    appversion: { major: 8, minor: 6, revision: 2, architecture: 'x64', modernui: 1 },
+    appversion: VERSION,
     classnamespace: 'box',
     rect: [100, 100, 900, 600],
     openinpresentation: 1,
