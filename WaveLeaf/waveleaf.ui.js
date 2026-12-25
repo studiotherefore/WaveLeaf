@@ -3,9 +3,10 @@
 // Outlet 0: to node.script. Outlet 1: bang opens the file dialog. Outlet 2: to the player.
 // Outlet 3: 'matrix ...' to the player's channel matrix, 'snap 0|1' to its position readout,
 // 'keep <text>' to the storage that Live saves with the Set, 'recall' to have it back.
+// Outlet 4: to the window: 'window open|close' to the patch, everything else to its script.
 autowatch = 1;
 inlets = 1;
-outlets = 4;
+outlets = 5;
 include('waveleaf.logic.js'); // times, ranges and rows: everything that needs no Max calls
 include('waveleaf.draw.js');  // colours, text, buttons and marks, shared with the window
 
@@ -61,11 +62,18 @@ var st = {
   opened: false,  // the player has a file open: the recording, or a temporary one. Only while listening
   freeAt: 0,      // clock when the player will have let go of the last file
   failed: 0,      // times in a row that this recording did not start directly
-  temp: false     // the player cannot play this recording directly
+  temp: false,    // the player cannot play this recording directly
+  window: false,  // the window is open
+  id: 0,          // counts recordings, for the window
+  solo: {},       // solo[channel] = true: heard instead of the ticked ones. Only with the window
+  head: 0,        // where Play begins, in seconds. Always 0 without the window
+  far: false,     // a range is being dragged in the window
+  settling: false // a new recording is being taken in
 };
 var job = null;
 var stepTask = null;
 var pendingOutputs = [];
+var told = '';           // what the window was last told
 var HINT = 'Click to listen. Drag to choose a range.';
 var DRAG_FROM = 3;       // pixels; less than this is a click
 var timeBoxes = {};      // where the bottom row last drew the start and end times
@@ -105,7 +113,7 @@ function remember() {
   keepTask = new Task(function () {
     keepTask = null;
     if (!st.info || st.asked) return;
-    if (st.drag) {
+    if (st.drag || st.far) {
       remember();
       return;
     }
@@ -149,7 +157,7 @@ function wl_restore(text) {
   }
   kept = text;
   if (st.phase !== 'idle') { // an import is running: what is on screen is stored again
-    mgraphics.redraw();
+    refresh();
     return;
   }
   if (keepTask) keepTask.cancel();
@@ -163,6 +171,7 @@ function wl_restore(text) {
 // Undone to before there was a recording.
 function unload() {
   stopPreview();
+  closeWindow();
   st.info = null;
   st.saved = null;
   st.drag = null;
@@ -231,7 +240,12 @@ function wl_info(text) {
   info.channels = [].concat(info.channels || []);
   info.pairs = [].concat(info.pairs || []);
   info.warnings = [].concat(info.warnings || []);
+  st.settling = true;
   st.info = info;
+  st.id++;
+  st.solo = {};
+  st.head = 0;
+  st.far = false;
   st.sel = [];
   st.pairs = {};
   st.names = {};
@@ -259,6 +273,7 @@ function wl_info(text) {
   }
   applySaved();
   st.phase = 'idle';
+  st.settling = false;
   if (info.channelCount > MAX_CH) setStatus('Only the first ' + MAX_CH + ' can be imported.', 'bad');
   else if (info.warnings.length && info.warnings[0]) setStatus(String(info.warnings[0]), 'bad');
   else setStatus(HINT, 'dim');
@@ -269,7 +284,7 @@ function wl_info(text) {
 function wl_wave() {
   var a = arrayfromargs(arguments);
   st.waves[a[0]] = { peak: a[1], levels: a.slice(2) };
-  mgraphics.redraw();
+  refresh();
 }
 
 // wl_waves_done <n>: every channel's levels are here. n quiet channels are still being
@@ -278,7 +293,7 @@ function wl_waves_done(n) {
   if (!st.info) return;
   st.checking = n || 0;
   if (st.checking) {
-    mgraphics.redraw();
+    refresh();
     return;
   }
   var quiet = [];
@@ -317,7 +332,7 @@ function wl_error() {
 function wl_progress(p) {
   if (st.phase !== 'extracting') return;
   st.progress = p;
-  mgraphics.redraw();
+  refresh();
 }
 
 function wl_output(text) {
@@ -336,7 +351,7 @@ function wl_done(text) {
 function setStatus(text, kind) {
   st.status = text;
   st.statusKind = kind || 'dim';
-  mgraphics.redraw();
+  refresh();
 }
 
 function first(v) {
@@ -409,7 +424,7 @@ function rowsChanged() {
   mixChanged();
   st.top = clampScroll(st.top, displayRows().length);
   placeEditor();
-  mgraphics.redraw();
+  refresh();
 }
 
 // Moves the list so that this row is the first on screen.
@@ -418,7 +433,7 @@ function scrollTo(row) {
   if (row === st.top) return;
   commitEdit();
   st.top = row;
-  mgraphics.redraw();
+  refresh();
 }
 
 // ---------- typing names and times (a textedit box moved over the clicked text) ----------
@@ -456,7 +471,7 @@ function openEditor(what, value) {
   tb.message.apply(tb, ['set'].concat(value.split(' ')));
   tb.setboxattr('hidden', 0);
   tb.message('select');
-  mgraphics.redraw();
+  refresh();
 }
 
 // Where the text box goes so that its text stands exactly where the interface writes the same
@@ -504,21 +519,30 @@ function text() {
   if (!st.editing) return;
   var ch = st.editing;
   var value = arrayfromargs(arguments).join(' ').replace(/^\s+|\s+$/g, '');
-  if (ch === 'start' || ch === 'end') {
-    endEdit();
-    var seconds = parseTime(value);
-    var range = seconds === null || !st.range ? null : setEdge(st.range, ch, seconds, st.info.duration);
-    if (range) {
-      st.range = range;
-      rangeChanged();
-    }
-    mgraphics.redraw();
-    return;
+  endEdit();
+  if (ch === 'start' || ch === 'end') setTime(ch, value);
+  else {
+    setName(ch, value);
+    setStatus(HINT, 'dim');
   }
+}
+
+// A name as typed; none brings back the recorder's.
+function setName(ch, value) {
   if (value && value !== displayName(ch)) st.names[ch] = value;
   else if (!value) delete st.names[ch];
-  endEdit();
-  setStatus(HINT, 'dim');
+  refresh();
+}
+
+// which: 'start' or 'end'. Something that can't be is ignored.
+function setTime(which, value) {
+  var seconds = parseTime(value);
+  var range = seconds === null || !st.range ? null : setEdge(st.range, which, seconds, st.info.duration);
+  if (range) {
+    newRange(range.start, range.end);
+    rangeChanged();
+  }
+  refresh();
 }
 
 // ---------- listening ----------
@@ -600,15 +624,28 @@ function tickedRows() {
   return rows;
 }
 
+// The channels that head the tracks with a solo.
+function soloRows() {
+  var rows = [];
+  for (var ch = 1; ch <= channelCount(); ch++) if (st.solo[ch] && !leftOf(ch, st.pairs)) rows.push(ch);
+  return rows;
+}
+
+// What the play button plays: the tracks with a solo, or else every ticked one.
+function mixRows() {
+  var solo = soloRows();
+  return solo.length ? solo : tickedRows();
+}
+
 // Whether this row is part of what plays now.
 function heardRow(ch) {
   if (!st.play) return false;
-  return st.play.all ? !!st.sel[ch - 1] && !leftOf(ch, st.pairs) : st.play.ch === ch;
+  return st.play.all ? mixRows().indexOf(ch) >= 0 : st.play.ch === ch;
 }
 
 // Sends what p stands for to the outputs: one row at full level, or every ticked row.
 function routeRows(p) {
-  var rows = p.all ? tickedRows() : [p.ch];
+  var rows = p.all ? mixRows() : [p.ch];
   var want = [];
   for (var i = 0; i < rows.length; i++) want.push([rows[i] - 1, 0], [(st.pairs[rows[i]] || rows[i]) - 1, 1]);
   route(want, p.all ? mixLevel(rows, p.start / st.info.duration, p.end / st.info.duration) : FULL);
@@ -636,16 +673,16 @@ function mixLevel(rows, from, to) {
 }
 
 function playingText() {
-  var rows = tickedRows();
+  var rows = mixRows();
   if (!st.play.all) return 'Playing ' + displayName(st.play.ch);
-  return rows.length === 1 ? 'Playing ' + displayName(rows[0]) : 'Playing all ' + rows.length + ' tracks';
+  return rows.length === 1 ? 'Playing ' + displayName(rows[0]) : (soloRows().length ? 'Playing ' : 'Playing all ') + rows.length + ' tracks';
 }
 
 // Ticks or pairs were changed: what the play button started follows, without starting again.
 function mixChanged() {
   var p = st.play;
   if (!p || !p.all) return;
-  if (!tickedRows().length) {
+  if (!mixRows().length) {
     stopPreview();
     return;
   }
@@ -661,7 +698,7 @@ function playFrom(ch, at) {
   startPlay(ch, playSpan(st.range, Math.max(0, Math.min(at, length - MIN_RANGE)), length));
 }
 
-// The play button: every ticked channel together, over the range or the whole recording, or stop.
+// The play button: every ticked channel together, from the playhead or over the range, or stop.
 function playRange() {
   if (st.phase !== 'idle' || !st.info) return;
   commitEdit();
@@ -669,11 +706,16 @@ function playRange() {
     stopPreview();
     return;
   }
-  if (tickedRows().length) startPlay(0, st.range || { start: 0, end: st.info.duration });
+  if (!mixRows().length) return;
+  var length = st.info.duration, at = st.head;
+  if (st.range && (at < st.range.start || at >= st.range.end)) at = st.range.start;
+  else if (at > length - MIN_RANGE) at = 0;
+  startPlay(0, playSpan(st.range, at, length));
 }
 
 // Which one channel to play where all together is not possible.
 function channelToPlay() {
+  if (soloRows().length) return soloRows()[0];
   var rows = displayRows();
   var last = leftOf(st.last, st.pairs) || st.last;
   var ticked = 0;
@@ -689,6 +731,10 @@ function startPlay(ch, span) {
   cancelStart();
   if (st.play && (st.temp || st.play.temp)) letGo(); // another file is next
   if (ch) st.last = ch;
+  if (st.window) {
+    st.head = span.start; // where it goes back to
+    rest(1);
+  }
   st.play = { ch: ch, all: !ch, from: span.start, start: span.start, end: span.end, at: span.start, bound: endsWithRange(span), temp: st.temp, waiting: true, heard: false, t0: clock(), still: 0 };
   setStatus(playingText(), 'dim');
   if (st.temp) {
@@ -781,6 +827,7 @@ function wl_playpos(ms) {
   p.heard = true;
   p.still = 0;
   if (!p.temp) st.failed = 0;
+  if (st.window) outlet(4, 'wl_at', at);
   mgraphics.redraw();
 }
 
@@ -821,9 +868,10 @@ function endPlay() {
   cancelStart();
   closeFile();
   st.play = null;
+  if (st.window) rest(0);
   outlet(3, 'snap', 0);
   if (st.statusKind === 'dim' || st.statusKind === 'note') setStatus(HINT, 'dim');
-  else mgraphics.redraw();
+  else refresh();
 }
 
 // from the player: playback reached its end, or was stopped
@@ -841,12 +889,18 @@ function timeText(seconds) {
   return formatTime(seconds, st.info.duration >= 3600);
 }
 
+// The range between two times. In the window the playhead goes to its beginning.
+function newRange(a, b) {
+  st.range = makeRange(a, b, st.info.duration);
+  if (st.window && !st.play) st.head = st.range.start;
+}
+
 function clearRange() {
   if (st.phase !== 'idle') return;
   st.range = null;
   st.edge = '';
   rangeChanged();
-  mgraphics.redraw();
+  refresh();
 }
 
 // A press on a channel's waveform: a drag chooses or changes the range, a click plays.
@@ -863,8 +917,8 @@ function dragWave(x) {
     // the point that stays: the other edge, or where the drag began
     d.anchor = d.edge ? st.range[d.edge === 'start' ? 'end' : 'start'] : timeAt(d.x, WAVE_X, WAVE_W, length);
   }
-  st.range = makeRange(d.anchor, timeAt(x, WAVE_X, WAVE_W, length), length);
-  mgraphics.redraw();
+  newRange(d.anchor, timeAt(x, WAVE_X, WAVE_W, length));
+  refresh();
 }
 
 function dropWave() {
@@ -877,6 +931,157 @@ function dropWave() {
   var at = timeAt(d.x, WAVE_X, WAVE_W, st.info.duration, 1000);
   if (st.range && at < st.range.start && timeAt(d.x, WAVE_X, WAVE_W, st.info.duration) >= st.range.start) at = st.range.start;
   playFrom(d.ch, at);
+}
+
+// ---------- the window ----------
+// It draws what it is told here and answers with what was done in it. The state stays in this
+// script, and nothing may wait for a drawing: the device may be out of sight.
+
+// After every change: draws, stores the choices with the Set, and tells the window.
+function refresh() {
+  mgraphics.redraw();
+  remember();
+  tellWindow();
+}
+
+function tellWindow() {
+  if (!st.window || !st.info || st.settling) return;
+  var text = encodeURIComponent(JSON.stringify(windowState()));
+  if (text === told) return;
+  told = text;
+  outlet(4, 'wl_state', text);
+}
+
+// Everything the window shows, ready to draw. Where the sound is comes separately, as wl_at.
+function windowState() {
+  var list = channelList(), heads = displayRows(), mix = mixRows(), solo = soloRows(), rows = [], ticks = 0;
+  for (var i = 0; i < heads.length; i++) {
+    var ch = heads[i], on = !!st.sel[ch - 1];
+    if (on) ticks++;
+    rows.push({
+      ch: ch, right: st.pairs[ch] || 0, name: displayName(ch), on: on ? 1 : 0, ring: canPair(ch, list) ? 1 : 0, peak: peakText(ch),
+      solo: st.solo[ch] ? 1 : 0, heard: (st.play && !st.play.all ? st.play.ch === ch : mix.indexOf(ch) >= 0) ? 1 : 0, quiet: rowSilent(ch, list) ? 1 : 0
+    });
+  }
+  var what = mix.length === 1 ? displayName(mix[0]) : 'All ' + mix.length + ' tracks', kind = '';
+  if (st.play && !st.play.all) {
+    what = 'Only ' + displayName(st.play.ch);
+    kind = 'solo';
+  } else if (solo.length) {
+    var names = [];
+    for (i = 0; i < solo.length; i++) names.push(displayName(solo[i]));
+    what = 'Solo: ' + names.join(', ');
+    kind = 'solo';
+  } else if (!mix.length) what = 'Nothing ticked';
+  var r = st.range, length = r ? r.end - r.start : 0;
+  return {
+    id: st.id, file: st.info.fileName, meta: detailsText(st.info), duration: st.info.duration, rows: rows,
+    all: !ticks ? 0 : (ticks === rows.length ? 1 : 2), silentNote: silentText(), silentLink: st.checking ? 0 : 1,
+    range: r ? { start: r.start, end: r.end } : null,
+    times: r ? { start: timeText(r.start), end: timeText(r.end), length: length < 60 ? length.toFixed(1) + ' s' : timeText(length) } : null,
+    head: st.head, play: st.play ? { start: st.play.start, end: st.play.end, all: st.play.all ? 1 : 0 } : null, what: what, whatKind: kind,
+    cursor: st.atCursor ? 1 : 0, phase: st.phase, progress: st.progress, status: st.status, statusKind: st.statusKind,
+    importText: importText(), canImport: canImport() ? 1 : 0, idle: st.phase === 'idle' ? 1 : 0
+  };
+}
+
+function openWindow() {
+  if (st.window || !st.info) return;
+  st.window = true;
+  told = '';
+  outlet(4, 'window', 'open');
+  outlet(0, 'window', 1);
+  if (st.play) rest(1);
+  refresh();
+}
+
+function closeWindow() {
+  if (!st.window) return;
+  outlet(4, 'window', 'close');
+  windowClosed();
+}
+
+// The device can show neither a solo nor the playhead, so both end with the window. A solo
+// that plays stops; other sound goes on.
+function windowClosed() {
+  if (!st.window) return;
+  if (st.play && st.play.all && soloRows().length) stopPreview();
+  st.window = false;
+  if (st.far) rangeChanged();
+  st.far = false;
+  st.solo = {};
+  st.head = 0;
+  outlet(0, 'window', 0);
+  refresh();
+}
+
+// Reading fine levels gives way to listening: a slow disk would start too late otherwise.
+function rest(on) {
+  outlet(0, 'rest', on);
+}
+
+// S: this track instead of the ticked ones. add: together with those that have it already.
+function toggleSolo(ch, add) {
+  if (st.phase !== 'idle') return;
+  var single = st.play && !st.play.all;
+  if (add) {
+    if (st.solo[ch]) delete st.solo[ch];
+    else st.solo[ch] = true;
+  } else {
+    var only = st.solo[ch] && soloRows().length === 1 && !single;
+    st.solo = {};
+    if (!only) st.solo[ch] = true;
+  }
+  if (st.play && st.play.temp) stopPreview(); // the temporary file holds one track
+  else if (st.play) {
+    st.play.all = true;
+    st.play.ch = 0;
+    mixChanged();
+  }
+  refresh();
+}
+
+// The playhead to this time. What plays goes there too, and stays what it is.
+function moveHead(at) {
+  if (st.phase !== 'idle') return;
+  at = Math.max(0, Math.min(at, st.info.duration));
+  if (st.play) startPlay(st.play.all ? 0 : st.play.ch, playSpan(st.range, Math.min(at, st.info.duration - MIN_RANGE), st.info.duration));
+  else st.head = at;
+  refresh();
+}
+
+// What was done in the window: wl_do <what> <values>
+function wl_do(what) {
+  var a = arrayfromargs(arguments).slice(1);
+  if (what === 'closed') return windowClosed();
+  if (!st.window || !st.info) return;
+  var idle = st.phase === 'idle';
+  if (what === 'ready') {
+    told = '';
+    refresh();
+  } else if (what === 'touch') readMessage();
+  else if (what === 'tick') toggleChannel(a[0]);
+  else if (what === 'ring') togglePair(a[0]);
+  else if (what === 'all') selectAll(!!a[0]);
+  else if (what === 'silent') toggleSilent();
+  else if (what === 'solo') toggleSolo(a[0], !!a[1]);
+  else if (what === 'play') playRange();
+  else if (what === 'from') playFrom(a[0], a[1]);
+  else if (what === 'head') moveHead(a[0]);
+  else if (what === 'range' && idle) {
+    st.far = true;
+    newRange(a[0], a[1]);
+    refresh();
+  } else if (what === 'ranged') {
+    st.far = false;
+    rangeChanged();
+    refresh();
+  } else if (what === 'clear') clearRange();
+  else if (what === 'place') setPosition(!!a[0]);
+  else if (what === 'import') startExtract();
+  else if (what === 'name' && idle) setName(a[0], decodeURIComponent(String(a[1] || '')).replace(/^\s+|\s+$/g, ''));
+  else if (what === 'time' && idle) setTime(a[0], String(a[1]));
+  else if (what === 'lanes' || what === 'strip') outlet.apply(this, [0, what].concat(a));
 }
 
 // ---------- actions ----------
@@ -933,7 +1138,19 @@ function toggleSilent() {
 function setPosition(atCursor) {
   if (st.phase !== 'idle') return;
   st.atCursor = atCursor;
-  mgraphics.redraw();
+  refresh();
+}
+
+// The import button: what it says, and whether it does anything.
+function importText() {
+  var count = selectedCount();
+  if (st.phase === 'extracting') return 'Cancel';
+  if (st.phase === 'importing') return 'Importing';
+  return count ? 'Import ' + count + (count === 1 ? ' track' : ' tracks') : 'Import';
+}
+
+function canImport() {
+  return !!st.info && (st.phase === 'extracting' || (st.phase === 'idle' && selectedCount() > 0));
 }
 
 function startExtract() {
@@ -1136,7 +1353,7 @@ function playLeaf(from) {
       leafTask.cancel();
       leafTask = null;
     }
-    mgraphics.redraw();
+    refresh();
   }, this);
   leafTask.interval = 33;
   leafTask.repeat();
@@ -1318,13 +1535,33 @@ function silentText() {
   return st.showSilent ? 'Hide ' + n + ' silent' : n + ' silent hidden';
 }
 
-// File name, what is known about silent channels, and the recording's details.
-function drawFileLine(info, x, right) {
-  var g = mgraphics;
+function detailsText(info) {
   var parts = [info.channelCount + ' ch', info.bits + '-bit' + (info.isFloat ? ' float' : ''), (info.sampleRate / 1000) + ' kHz', formatDuration(info.duration)];
   if (info.recorder) parts.push(info.recorder);
   if (info.scene || info.take) parts.push('Sc ' + (info.scene || '-') + ' Tk ' + (info.take || '-'));
-  var head = parts.join('   ');
+  return parts.join('   ');
+}
+
+// Opens and closes the window: a sheet lifting out of the device. Orange while it is open.
+function windowIcon(x, y) {
+  var g = onto;
+  var hot = hit('window', x - 6, y - 5, 20, 18, st.window ? closeWindow : openWindow);
+  color(st.window ? C.accent : (hot ? C.text : C.dim));
+  g.set_line_width(1.1);
+  var lines = [[4, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 8.5], [0.5, 8.5, 8.5, 8.5], [8.5, 8.5, 8.5, 5], [5.5, 0.5, 8.5, 0.5], [8.5, 0.5, 8.5, 3.5], [8.3, 0.7, 4.2, 4.8]];
+  for (var i = 0; i < lines.length; i++) {
+    g.move_to(x + lines[i][0], y + lines[i][1]);
+    g.line_to(x + lines[i][2], y + lines[i][3]);
+    g.stroke();
+  }
+}
+
+// File name, what is known about silent channels, and the recording's details.
+function drawFileLine(info, x, right) {
+  var g = mgraphics;
+  var head = detailsText(info);
+  windowIcon(right - 8, 11.5);
+  right -= 20;
   labelRight(head, right, 19, C.dim);
   var note = silentText();
   var noteW = note ? g.text_measure(note)[0] : 0;
@@ -1514,14 +1751,11 @@ function paint() {
   x += 39;
   button('posCursor', 'Playhead', x, by, 56, 16, function () { setPosition(true); }, st.atCursor ? 'on' : 'plain', idle);
   x += 56 + 9;
-  playButton(x, by, idle && !!info && (!!st.play || tickedRows().length > 0));
+  playButton(x, by, idle && !!info && (!!st.play || mixRows().length > 0));
   x += 26;
 
-  var count = selectedCount();
   var importW = 100;
-  var importText = st.phase === 'extracting' ? 'Cancel' : (st.phase === 'importing' ? 'Importing' : (count ? 'Import ' + count + (count === 1 ? ' track' : ' tracks') : 'Import'));
-  var canImport = !!info && (st.phase === 'extracting' || (idle && count > 0));
-  button('import', importText, px + pw - importW, by, importW, 16, startExtract, 'plain', canImport);
+  button('import', importText(), px + pw - importW, by, importW, 16, startExtract, 'plain', canImport());
 
   var sw = px + pw - importW - 10 - x;
   if (st.phase !== 'idle') {
@@ -1544,6 +1778,7 @@ function paint() {
 // Text for Live's Info View, shown while the mouse is over part of the device.
 function infoFor(id) {
   if (!id) return 'Imports a multichannel WAV as separate, aligned tracks. Drop a file on the left to begin.';
+  if (id === 'window') return st.window ? 'Close the window.' : 'Open the recording in a larger window, with zoom.';
   if (id === 'browse') return 'Choose a multichannel WAV file to import.';
   if (id === 'all') return 'Tick every channel in the list.';
   if (id === 'none') return 'Untick every channel in the list.';
@@ -1578,9 +1813,14 @@ function hitAt(x, y) {
   return null;
 }
 
-function onclick(x, y) {
+// A click anywhere ends typing, and a message that has been read.
+function readMessage() {
   if (st.editing) commitEdit();
   if (st.phase === 'idle' && st.info && st.statusKind !== 'dim') setStatus(HINT, 'dim');
+}
+
+function onclick(x, y) {
+  readMessage();
   var h = hitAt(x, y);
   if (h) h.fn(x, y);
 }
@@ -1596,7 +1836,7 @@ function ondrag(x, y, down) {
   }
   if (wave) dropWave();
   st.drag = null;
-  mgraphics.redraw();
+  refresh();
 }
 
 function onwheel(x, y, dx, dy) {
@@ -1620,13 +1860,13 @@ function onidle(x, y) {
     var redraw = overWave || lightsUp(id) || lightsUp(st.hover);
     st.hover = id;
     st.hoverX = x;
-    if (redraw) mgraphics.redraw();
+    if (redraw) refresh();
   }
 }
 
 // Parts drawn differently while the pointer is over them.
 function lightsUp(id) {
-  return id.indexOf(':wave') > 0 || id.indexOf(':name') > 0 || id === 'silent' || id === 'scroll' || id === 'timeStart' || id === 'timeEnd' || id === 'clear';
+  return id.indexOf(':wave') > 0 || id.indexOf(':name') > 0 || id === 'silent' || id === 'window' || id === 'scroll' || id === 'timeStart' || id === 'timeEnd' || id === 'clear';
 }
 
 // Shows that a range edge can be dragged: a left-right pointer, and a wider line in case
@@ -1635,7 +1875,7 @@ function pointAtEdge(edge) {
   if (edge === st.edge) return;
   st.edge = edge;
   try { setcursor(edge ? 8 : 1); } catch (e) {}
-  mgraphics.redraw();
+  refresh();
 }
 
 function onidleout() {
@@ -1643,12 +1883,12 @@ function onidleout() {
   if (st.hover) {
     st.hover = '';
     showInfo('');
-    mgraphics.redraw();
+    refresh();
   }
 }
 
 function onresize() {
-  mgraphics.redraw();
+  refresh();
 }
 
 // After this script is (re)loaded, ask the engine for the current file again.
@@ -1660,7 +1900,7 @@ function wl_autotest(mode) {
   if (mode === 'manual') return;
   if (mode === 'select') {
     st.range = makeRange(Math.round(st.info.duration * 0.42), Math.round(st.info.duration * 0.865), st.info.duration);
-    mgraphics.redraw();
+    refresh();
     return;
   }
   if (mode === 'edit') {

@@ -95,7 +95,7 @@ function createUi() {
     visible: () => { paint(); return Array.from(ctx.hits).filter((h) => /^row\d+:box$/.test(h.id)).map((h) => parseInt(h.id.slice(3), 10)); },
     // everything sent to node.script under this name
     // everything sent to the player, and to its channel matrix, since the last call
-    player: () => { const ours = (m) => m[0] >= 2 && !['keep', 'recall'].includes(m[1]), out = sent.filter(ours).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (ours(sent[i])) sent.splice(i, 1); return out; },
+    player: () => { const ours = (m) => (m[0] === 2 || m[0] === 3) && !['keep', 'recall'].includes(m[1]), out = sent.filter(ours).map((m) => m.slice(1)); for (let i = sent.length - 1; i >= 0; i--) if (ours(sent[i])) sent.splice(i, 1); return out; },
     // what the Set would hold now: the last text sent to the storage in the patch, or null
     kept: () => { paint(); ui.runTasks(); const k = sent.filter((m) => m[0] === 3 && m[1] === 'keep').pop(); return k ? k[2] : null; },
     // the player reports a position (seconds), as late as it would take to get there
@@ -108,6 +108,11 @@ function createUi() {
     wait(ms) { for (; ms > 0; ms -= 100) { now += Math.min(100, ms); ui.runTasks(); } },
     // Live is held up: time passes, and only then do the timers get one turn
     stall(ms) { now += ms; ui.runTasks(); },
+    // what the window was last told, or null; and its messages by name
+    shown: () => { const m = sent.filter((e) => e[0] === 4 && e[1] === 'wl_state').pop(); return m ? JSON.parse(decodeURIComponent(m[2])) : null; },
+    toWindow: (name) => sent.filter((m) => m[0] === 4 && m[1] === name).map((m) => m.slice(2)),
+    // a gesture in the window
+    act: (...what) => ctx.wl_do(...what),
     toNode: (name) => sent.filter((m) => m[0] === 0 && m[1] === name).map((m) => m.slice(2)),
     runTasks() {
       const due = tasks.splice(0);
