@@ -98,7 +98,7 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 
 Working and checked in Live 12.4.17: loading a file by drag and drop, waveforms and peak levels, unticking and hiding silent channels, scrolling through 16 and 32 channels, stereo pairing, renaming, listening straight from the recording, to one channel or to all ticked ones together, also from a second disk, choosing a range by dragging and by typing, importing at the start and at the playhead, the Warp/alignment check, and following Live's theme. An imported range was identical, byte for byte, to a cut made with ffmpeg. The 16- and 32-channel recordings were made up for the test.
 
-Not yet checked in Live: the window by hand and on a second screen (opening, zoom, listening, a range, S, renaming, Undo and the import were run by script), track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
+Not yet checked in Live: the window on a second screen, track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
 
 The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF.md) for the full development state.
 

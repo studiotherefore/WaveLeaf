@@ -1,10 +1,10 @@
 # WaveLeaf handoff
 
-Last updated 2026-12-24, with version 0.2.0 built and tried in Live by script, not published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
+Last updated 2026-12-25, with version 0.2.0 tried in Live and accepted by the owner, not published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
 
 ## Where things stand (24 December 2026)
 
-- Version 0.2.0 is built on the branch `window`. It ran in Live, driven by script; nobody has used it by hand, and it is not published. New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
+- Version 0.2.0 is on the local `main`, not pushed and not published. It ran in Live by script, and the owner tried it by hand on 25 December (sound, S and zoom are right). `release/WaveLeaf-0.2.0.zip` and `release/notes-0.2.0.md` are ready. New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
 - Version 0.1.2 of the device is public: https://github.com/studiotherefore/WaveLeaf/releases/tag/v0.1.2. New in it: the Set remembers the recording and every choice, and Undo and Redo work in the device. The introduction video plays in the README and on the page of 0.1.0; it shows the interface of 0.1.0.
 - All code of the device is on `main`, with no half-finished work. 193 tests pass.
 - Two checks wait for the owner: a file straight from a real recorder, and a light theme.
@@ -69,7 +69,7 @@ Not in git on purpose: `MixPre-sample.wav` (the only real recording available, 6
 - Solo and playhead exist only with the window: `windowClosed()` ends both. A solo that plays stops.
 - Found in Live 12.4.17 with a throwaway device: a subpatch needs an `inlet` for `pcontrol` to open it. The space bar still reaches Live. `onwheel` reports Cmd; pinching does not arrive. The drawing follows the window's size through `presentation_rect`; `box.rect` does nothing in presentation mode. Redrawing everything took 8 to 9 ms, the stored picture 1 to 2.
 - Tried in Live 12.4.17 on 24 December, without the mouse: a throwaway copy whose scripts also ran commands from a file. Right: the window opens in the middle of the main screen; fine levels; zoom; a range; S; Play from the playhead and to the range's end (main volume at zero, so not heard); the text box where the name stands; Undo and Redo with another track selected; an import of a range from the window; its red button during a solo, and opening again; its smallest size; hidden while another program is in front; gone with its device. 32 channels, 18 rows: everything redrawn in 22 ms, during playback 1 ms a frame; memory steady over 400 redraws.
-- Not tried: clicking, dragging and typing by hand, a second screen, how it sounds, a theme other than the owner's in Live.
+- Not tried: a second screen, a theme other than the owner's in Live.
 - The owner tried it by hand on 25 December. Missing were: the whole of a cut name under the pointer (now `drawWholeName()`), something in the device that is seen as a button (now `windowArrow()`: Live's own expand arrow, the owner's idea, before the file name and orange while the window is open; a Max device can't put anything in Live's title bar or open Live's larger view), and hiding together with real plug-ins. Compared with a VST3 beside it: with another program in front both hide, with Live minimised both stay; Live's View > Plug-In Windows hides only the plug-in, and nothing in Max's documentation tells a device about it.
 - Decided by the owner on 25 December: the window stays open when another track is selected. An import selects the new audio track, so a window that follows its own track would vanish after every import.
 - A window can be placed only once it is open, so it moves to its place just after opening the first time.
@@ -132,7 +132,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 
 ## What is next
 
-1. Let the owner try 0.2.0 by hand in Live, then merge `window` into `main` and into `app`, and publish it (ask first).
+1. Publish 0.2.0: try the zip from the User Library, also with a Set saved with 0.1.2 (ask before replacing the owner's copy), take a new `assets/screenshots/device.jpg` with the arrow, then ask before pushing and publishing.
 2. The next release, when there is something new: see Making a release.
 3. Check the device under light themes.
 4. When the owner has the Live 12 or 13 beta: test the extension, then move it to the official SDK.
