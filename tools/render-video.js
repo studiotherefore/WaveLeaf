@@ -39,7 +39,7 @@ if (!font) console.warn('Ableton Live 12 was not found: the interface will be dr
 // Serves the page, the device's own code and the font to this computer only.
 function serveFile(req, res) {
   const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = name === '/ableton-sans.otf' ? font : /^\/(video\/[\w ./-]+|WaveLeaf\/waveleaf\.(ui|logic)\.js)$/.test(name) && !name.includes('..') ? path.join(ROOT, name) : null;
+  const file = name === '/ableton-sans.otf' ? font : /^\/(video\/[\w ./-]+|WaveLeaf\/waveleaf\.(ui|logic|draw)\.js)$/.test(name) && !name.includes('..') ? path.join(ROOT, name) : null;
   if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end(); return; }
   const size = fs.statSync(file).size, range = /^bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
   const head = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };

@@ -29,7 +29,7 @@ function makeUi() {
       s.onerror = function () { no(new Error('Could not load ' + file)); }; w.document.head.appendChild(s);
     });
   }
-  return run('waveleaf.logic.js').then(function () { return run('waveleaf.ui.js'); }).then(function () { w.wl_ready(); w.st.leaf = w.LEAF_LENGTH; return w; });
+  return run('waveleaf.logic.js').then(function () { return run('waveleaf.draw.js'); }).then(function () { return run('waveleaf.ui.js'); }).then(function () { w.wl_ready(); w.st.leaf = w.LEAF_LENGTH; return w; });
 }
 // 0 to 1 as the device's engine sends it: 0 to 255 on a 48 dB scale
 function shown(v) { return v > 0 ? Math.max(0, Math.min(255, Math.round((20 * Math.log10(v) + 48) / 48 * 255))) : 0; }
