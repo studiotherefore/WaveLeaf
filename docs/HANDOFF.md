@@ -1,10 +1,10 @@
 # WaveLeaf handoff
 
-Last updated 2026-12-25, with version 0.2.0 tried in Live and accepted by the owner, not published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
+Last updated 2026-12-25, with version 0.2.0 tried in Live from its zip and accepted by the owner, not published. Read this before changing anything. The design of ranges and the channel list is in `docs/superpowers/specs/2026-12-21-ranges-and-many-channels-design.md`, with what was measured in Live.
 
 ## Where things stand (24 December 2026)
 
-- Version 0.2.0 is on the local `main`, not pushed and not published. It ran in Live by script, and the owner tried it by hand on 25 December (sound, S and zoom are right). `release/WaveLeaf-0.2.0.zip` and `release/notes-0.2.0.md` are ready. New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
+- Version 0.2.0 is on the local `main`, not pushed and not published. It ran in Live by script, and the owner tried it by hand on 25 December (sound, S and zoom are right). The same day the zip was installed in the owner's User Library, with their OK, in place of 0.1.2 (kept in `release/WaveLeaf 0.1.2, from the User Library`). A Set saved with 0.1.2 opened in it with everything: the pair, a typed name, an unticked channel and the range. That try found one mistake, now fixed and in the zip: the first time, the window did not open in the middle of the screen, because Max answered the questions about screen and pointer in another order (`place()` in `waveleaf.window.js` waits for all three). `release/WaveLeaf-0.2.0.zip` and `release/notes-0.2.0.md` are ready. New in it: a larger window with zoom (see The window), and the fix that was prepared as 0.1.3: a disk that fills up during an import is an error, in plain words. Before, a nearly full HFS+ disk could take the last write in part without an error, and the last track ended early while `extract()` reported success. `writeAll()` in `extract.js` now writes until every byte is taken; use it for anything new that writes audio. Tried on small full HFS+, APFS and ExFAT disk images, not in Live.
 - Version 0.1.2 of the device is public: https://github.com/studiotherefore/WaveLeaf/releases/tag/v0.1.2. New in it: the Set remembers the recording and every choice, and Undo and Redo work in the device. The introduction video plays in the README and on the page of 0.1.0; it shows the interface of 0.1.0.
 - All code of the device is on `main`, with no half-finished work. 193 tests pass.
 - Two checks wait for the owner: a file straight from a real recorder, and a light theme.
@@ -132,7 +132,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 
 ## What is next
 
-1. Publish 0.2.0: try the zip from the User Library, also with a Set saved with 0.1.2 (ask before replacing the owner's copy), take a new `assets/screenshots/device.jpg` with the arrow, then ask before pushing and publishing.
+1. Publish 0.2.0: everything is ready and tried. Read `release/notes-0.2.0.md` first, the owner may have edited it, then ask before pushing and publishing.
 2. The next release, when there is something new: see Making a release.
 3. Check the device under light themes.
 4. When the owner has the Live 12 or 13 beta: test the extension, then move it to the official SDK.
@@ -166,7 +166,7 @@ The host has no file picker, so the extension runs the system one (`osascript` o
 - Style of the feature scenes, chosen by the owner: C, "Opened up". The channels grow out of the real interface, fill the frame, and go back into it for the import. The sketches are in `docs/superpowers/mockups/2026-12-21-feature-scenes*`.
 - Never answered by the owner: whether the mixer should also get the new man's voice. They have since called the video ready.
 - In the owner's ElevenLabs account are three empty flows left from this work, beside the one linked in `video/sound/README.md`. Don't delete them without asking.
-- Fixed after the sketches showed it: the numbers of a stereo pair from channel 10 up ran over the checkbox. Numbers and names moved 8 pixels to the right (`cell()` in `waveleaf.ui.js`), and the video follows. Checked in Live on 23 December, and `assets/screenshots/device.jpg` is new since then.
+- Fixed after the sketches showed it: the numbers of a stereo pair from channel 10 up ran over the checkbox. Numbers and names moved 8 pixels to the right (`cell()` in `waveleaf.ui.js`), and the video follows. Checked in Live on 23 December, and `assets/screenshots/device.jpg` was new then (and again on 25 December, with the arrow of 0.2.0).
 - The studies the owner chose from are in `docs/superpowers/mockups/`.
 
 ## Working with the owner
