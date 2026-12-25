@@ -37,6 +37,8 @@ The device takes its colours from Live's theme, so it follows whichever theme yo
 
 For many channels or a long recording, click the small icon at the right of the file line. The recording opens in a larger window that stays in front of Live. It does everything the device does, and what you change in one shows in the other. Drag its lower right corner to resize it.
 
+![The window with a 32-channel recording, zoomed in, with a range](assets/screenshots/window.jpg)
+
 - **Zoom:** hold Cmd and scroll over the waveforms, or use **−**, **+** and **Fit**. Scroll sideways to move. The strip at the top is the whole recording: drag its frame to move, or the frame's sides to zoom. Close up, a range is set to a hundredth of a second.
 - **S** lets you hear one track instead of all ticked ones. Cmd-click another S to add it, and click the only one again to end it. This does not change what is imported, and it ends when you close the window.
 - **The time scale:** click it to move the playhead. ▶ starts there, and stopping goes back to where you started.
@@ -96,7 +98,7 @@ node WaveLeaf/engine/cli.js split recording.wav --from 0:18 --to 0:47
 
 Working and checked in Live 12.4.17: loading a file by drag and drop, waveforms and peak levels, unticking and hiding silent channels, scrolling through 16 and 32 channels, stereo pairing, renaming, listening straight from the recording, to one channel or to all ticked ones together, also from a second disk, choosing a range by dragging and by typing, importing at the start and at the playhead, the Warp/alignment check, and following Live's theme. An imported range was identical, byte for byte, to a cut made with ffmpeg. The 16- and 32-channel recordings were made up for the test.
 
-Not yet checked in Live: the window, track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
+Not yet checked in Live: the window by hand and on a second screen (opening, zoom, listening, a range, S, renaming, Undo and the import were run by script), track names from a real recorder file (only synthetic files have been tested), themes other than the one it was built under, and the Info View text.
 
 The Live Extension has never run inside Live. See [docs/HANDOFF.md](docs/HANDOFF.md) for the full development state.
 

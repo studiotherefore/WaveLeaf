@@ -457,10 +457,10 @@ test('it follows its size, but gets no smaller than its smallest', () => {
   const { win } = both();
   win.resize(1200, 700);
   same(win.size(), [1200, 700]);
-  eq(win.toPatch.length, 0);
+  const n = win.toPatch.length;
   win.resize(500, 200);
-  same(win.toPatch[0], ['window', 'size', 260, 140, 260 + 780, 140 + 274]);
-  same(win.toPatch[1], ['window', 'exec']);
+  same(win.toPatch[n], ['window', 'size', 260, 140, 260 + 780, 140 + 274]);
+  same(win.toPatch[n + 1], ['window', 'exec']);
   win.resize(780, 274);
   const g = win.ctx.layout(), t = win.drawnTexts();
   const end = (w) => { const e = t.find((q) => q.text === w); return e.x + w.length * 4.7; };
@@ -693,16 +693,17 @@ test('typing ends when what is typed is no longer there', () => {
 
 test('too small is put right once the corner is let go, however long it was dragged', () => {
   const { win } = both();
+  const before = win.toPatch.length;
   for (let w = 700; w > 500; w -= 10) {
     win.wind.location = [260, 140, 260 + w, 440];
     win.ctx.look();
   }
-  eq(win.toPatch.length, 0, 'not while it is moving');
+  eq(win.toPatch.length, before, 'not while it is moving');
   win.settle();
-  same(win.toPatch[0], ['window', 'size', 260, 140, 1040, 440]);
-  const n = win.toPatch.length;
+  same(win.toPatch[before], ['window', 'size', 260, 140, 1040, 440]);
+  const after = win.toPatch.length;
   win.settle();
-  ok(win.toPatch.length > n, 'again, if it was not heard');
+  ok(win.toPatch.length > after, 'again, if it was not heard');
 });
 
 test('joining a channel that has a solo keeps the solo', () => {
@@ -719,4 +720,40 @@ test('pictures that are no longer shown are given back', () => {
   win.ctx.Image = function () { made++; this.freepeer = () => { freed++; }; };
   for (let i = 0; i < 5; i++) win.texts();
   ok(made >= 5 && freed >= made - 2, `${made} made, ${freed} freed`);
+});
+
+test('a window script that has just been loaded asks for what it should show', () => {
+  const p = both();
+  p.ui.sent.length = 0;
+  p.win.ctx.now = null;
+  p.win.ctx.askTask = null;
+  p.win.editor.hidden = 0; // it was reloaded while something was typed
+  p.win.ctx.hello();
+  eq(p.win.editor.hidden, 1);
+  ok(p.win.ctx.now && p.win.texts().includes('Market.wav'));
+});
+
+test('a device script that has just been loaded closes a window left open', () => {
+  const ui = createUi();
+  ui.send('wl_ready', 0);
+  same(ui.toWindow('window'), [['close']]);
+  load(ui);
+  ui.clickOn('window');
+  ui.send('wl_ready', 0);
+  eq(ui.toWindow('window').length, 2, 'but not one that it has opened');
+});
+
+test('the first time, it asks where to open; afterwards it stays where it was put', () => {
+  const { ui, win } = both();
+  same(win.toPatch.filter((m) => m[0] === 'where').length, 1);
+  win.ctx.wl_pointer(2500, 900);
+  win.ctx.wl_screens(0, -200, 4030, 1240);
+  win.ctx.wl_screen(0, 0, 1470, 956);
+  same(win.toPatch.slice(-2), [['window', 'size', 2030, 338, 2970, 860], ['window', 'exec']]);
+  const n = win.toPatch.length;
+  ui.clickOn('window');
+  win.settle();
+  ui.clickOn('window');
+  win.settle();
+  eq(win.toPatch.length, n);
 });

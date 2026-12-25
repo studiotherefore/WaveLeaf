@@ -225,12 +225,25 @@ function pageView(view, at, duration) {
   return moveView(view, view.end - view.start, duration);
 }
 
+// Where the window opens, as [left, top, right, bottom]: in the middle of the main screen if
+// that is where the pointer is, or else above the pointer. Max knows the main screen and the
+// bounds of all of them, not each one. 40 pixels are left for the menu bar and the title.
+function placeOn(main, all, pointer, size) {
+  var there = pointer[0] >= main[0] && pointer[0] < main[2] && pointer[1] >= main[1] && pointer[1] < main[3];
+  var on = there ? main : all;
+  var left = there ? (main[0] + main[2] - size[0]) / 2 : pointer[0] - size[0] / 2;
+  var top = there ? (main[1] + main[3] - size[1]) / 2 : pointer[1] - 40 - size[1];
+  left = Math.round(Math.max(on[0], Math.min(left, on[2] - size[0])));
+  top = Math.round(Math.max(on[1] + 40, Math.min(top, on[3] - size[1])));
+  return [left, top, left + size[0], top + size[1]];
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     formatTime: formatTime, parseTime: parseTime, timeAt: timeAt, makeRange: makeRange, setEdge: setEdge,
     edgeAt: edgeAt, playSpan: playSpan, buildRows: buildRows, canPair: canPair, toUntick: toUntick,
     importPlan: importPlan, clampScroll: clampScroll,
     CLOSEST: CLOSEST, wholeView: wholeView, zoomView: zoomView, moveView: moveView, viewX: viewX, viewTime: viewTime,
-    viewTicks: viewTicks, grabStrip: grabStrip, pageView: pageView
+    viewTicks: viewTicks, grabStrip: grabStrip, pageView: pageView, placeOn: placeOn
   };
 }

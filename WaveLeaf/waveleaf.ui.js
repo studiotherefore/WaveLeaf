@@ -85,6 +85,7 @@ var startTask = null;    // a start that waits for the player to let go of the l
 // follows: 1 if the engine sends the recording it had by itself, after a reload of this script.
 function wl_ready(follows) {
   if (!st.ready) playLeaf(0);
+  if (!st.ready && !st.window) outlet(4, 'window', 'close'); // left open when this script was reloaded
   st.ready = true;
   if (follows) st.asked = true;
   if (st.info) {
@@ -989,10 +990,10 @@ function openWindow() {
   if (st.window || !st.info) return;
   st.window = true;
   told = '';
+  refresh(); // first, so that it opens with everything in it
   outlet(4, 'window', 'open');
   outlet(0, 'window', 1);
   if (st.play) rest(1);
-  refresh();
 }
 
 function closeWindow() {

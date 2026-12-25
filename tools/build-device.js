@@ -147,7 +147,30 @@ function windowPatcher() {
   const self = add('win-self', { maxclass: 'newobj', text: 'thispatcher', numinlets: 1, numoutlets: 2, outlettype: ['', ''], patching_rect: [400, 660, 80, 22] });
   join(into, 0, face);
   join(face, 0, out);
-  join(face, 1, self);
+  // 'where': the pointer first, then the screens. trigger goes from right to left.
+  const box = (id, text, ins, outs, x, y) => add(id, { maxclass: 'newobj', text, numinlets: ins, numoutlets: outs, outlettype: new Array(outs).fill(''), patching_rect: [x, y, 110, 22] });
+  const where = box('win-where', 'route where', 1, 2, 560, 560);
+  const first = box('win-first', 'trigger bang bang', 1, 2, 560, 590);
+  const mouse = box('win-mouse', 'mousestate', 1, 9, 700, 620);
+  const pair = box('win-pair', 'pack 0 0', 2, 1, 700, 650);
+  const point = box('win-point', 'prepend wl_pointer', 1, 1, 700, 680);
+  const screens = box('win-screens', 'screensize', 1, 2, 560, 620);
+  const every = box('win-every', 'prepend wl_screens', 1, 1, 560, 710);
+  const main = box('win-main', 'prepend wl_screen', 1, 1, 560, 680);
+  join(face, 1, where);
+  join(where, 1, self);
+  join(where, 0, first);
+  join(first, 1, mouse);
+  join(first, 0, screens);
+  // the y goes in before the x, which sends both
+  cords.push({ patchline: { source: [mouse, 2], destination: [pair, 1] } });
+  join(mouse, 1, pair);
+  join(pair, 0, point);
+  join(point, 0, face);
+  join(screens, 1, every);
+  join(every, 0, face);
+  join(screens, 0, main);
+  join(main, 0, face);
   join(type, 0, face);
   join(load, 0, shape);
   join(shape, 0, self);

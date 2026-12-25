@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const {
   formatTime, parseTime, timeAt, makeRange, setEdge, edgeAt, playSpan,
   buildRows, canPair, toUntick, importPlan, clampScroll,
-  CLOSEST, wholeView, zoomView, moveView, viewX, viewTime, viewTicks, grabStrip, pageView,
+  CLOSEST, wholeView, zoomView, moveView, viewX, viewTime, viewTicks, grabStrip, pageView, placeOn,
 } = require('../WaveLeaf/waveleaf.logic');
 
 const eq = assert.strictEqual;
@@ -211,4 +211,13 @@ test('the view turns the page when the sound leaves it, and stays where the user
   same(pageView(V(10, 20), 15, 100), V(10, 20));
   same(pageView(V(10, 20), 40, 100), V(10, 20), 'scrolled elsewhere');
   same(pageView(V(90, 100), 100, 100), V(90, 100), 'the end');
+});
+
+test('the window opens in the middle of the main screen, or near the pointer on another', () => {
+  const main = [0, 0, 1470, 956], all = [0, -200, 4030, 1240], size = [940, 522];
+  same(placeOn(main, main, [900, 800], size), [265, 217, 1205, 739]);
+  same(placeOn(main, all, [900, 800], size), [265, 217, 1205, 739]);
+  same(placeOn(main, all, [2500, 900], size), [2030, 338, 2970, 860]);
+  same(placeOn(main, all, [4000, 100], size), [3090, -160, 4030, 362], 'not over the edge, and its title in reach');
+  same(placeOn([0, 0, 800, 500], [0, 0, 800, 500], [10, 10], size), [0, 40, 940, 562]);
 });

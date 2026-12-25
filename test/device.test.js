@@ -56,7 +56,8 @@ test('the window is joined to the device and to Node', () => {
 });
 
 test('the window floats, can be resized and closed, and is typed in', () => {
-  for (const c of [['inlet', 0, 'waveleaf.window.js', 0], ['waveleaf.window.js', 0, 'outlet', 0], ['waveleaf.window.js', 1, 'thispatcher', 0], ['textedit', 0, 'waveleaf.window.js', 0]]) assert.ok(has(...c, inside.cords), c.join(' '));
+  for (const c of [['inlet', 0, 'waveleaf.window.js', 0], ['waveleaf.window.js', 0, 'outlet', 0], ['waveleaf.window.js', 1, 'route where', 0], ['route where', 1, 'thispatcher', 0], ['route where', 0, 'trigger bang bang', 0], ['trigger bang bang', 1, 'mousestate', 0], ['trigger bang bang', 0, 'screensize', 0],
+    ['mousestate', 1, 'pack 0 0', 0], ['mousestate', 2, 'pack 0 0', 1], ['pack 0 0', 0, 'prepend wl_pointer', 0], ['prepend wl_pointer', 0, 'waveleaf.window.js', 0], ['screensize', 1, 'prepend wl_screens', 0], ['prepend wl_screens', 0, 'waveleaf.window.js', 0], ['screensize', 0, 'prepend wl_screen', 0], ['prepend wl_screen', 0, 'waveleaf.window.js', 0], ['textedit', 0, 'waveleaf.window.js', 0]]) assert.ok(has(...c, inside.cords), c.join(' '));
   const shape = Object.values(inside.boxes).find((b) => b.maxclass === 'message').text;
   for (const flag of ['float', 'grow', 'close', 'nozoom', 'nominimize', 'nomenu', 'noscroll']) assert.ok(shape.includes('window flags ' + flag), flag);
   assert.match(shape, /title WaveLeaf, window exec$/);

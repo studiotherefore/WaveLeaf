@@ -35,7 +35,8 @@ var st = {
   stripAsked: '',
   open: false,           // the window has been seen
   size: [940, 522],
-  low: 0                 // ticks that it has been too small
+  low: 0,                // ticks that it has been too small
+  placed: false          // it has been given its place
 };
 var SOLO = [0.5, 0.74, 0.94, 1];           // Live's blue for S, on the display, which is dark in every theme
 var SOLO_ON_LIGHT = [0.04, 0.33, 0.56, 1]; // on a light surface
@@ -54,6 +55,15 @@ function redraw() {
   stale = true;
   mgraphics.redraw();
 }
+
+// After this script is (re)loaded: the device tells everything again, if the window is open.
+function hello() {
+  var tb = this.patcher.getnamed('wlwname');
+  if (tb) tb.setboxattr('hidden', 1);
+  tell('ready');
+}
+var helloTask = new Task(hello, this);
+helloTask.schedule(300);
 
 // ---------- from the device ----------
 
@@ -79,6 +89,23 @@ function wl_state(text) {
   follow();
   wantLevels();
   redraw();
+}
+
+// The answers to 'where', in this order: the pointer, the bounds of all screens, and the
+// main screen. A window that is not open yet can't be placed, so this comes just after.
+function wl_pointer(x, y) {
+  st.pointed = [x, y];
+}
+
+function wl_screens() {
+  st.screens = arrayfromargs(arguments);
+}
+
+function wl_screen() {
+  var main = arrayfromargs(arguments);
+  if (!st.pointed || main.length !== 4) return;
+  outlet.apply(this, [1, 'window', 'size'].concat(placeOn(main, st.screens || main, st.pointed, st.size)));
+  outlet(1, 'window', 'exec');
 }
 
 function wl_at(at) {
@@ -187,6 +214,10 @@ function look() {
     return;
   }
   st.open = true;
+  if (!st.placed) {
+    st.placed = true;
+    outlet(1, 'where');
+  }
   var l = wind.location, w = l[2] - l[0], h = l[3] - l[1];
   var same = st.seen && w === st.seen[0] && h === st.seen[1];
   st.seen = [w, h];
